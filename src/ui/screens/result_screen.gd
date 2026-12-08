@@ -31,7 +31,7 @@ func build() -> void:
 		var pv := VBoxContainer.new()
 		pv.add_theme_constant_override("separation", 8)
 		p.add_child(pv)
-		pv.add_child(UI.label("Performance review" if en else "本次值班考績", 20, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+		pv.add_child(UI.label("Night summary" if en else "本次守夜成果", 20, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 		var g := GridContainer.new()
 		g.columns = 2
 		g.add_theme_constant_override("h_separation", 40)
@@ -47,7 +47,7 @@ func build() -> void:
 		vb.add_child(p)
 	if not r.is_empty():
 		var s: Dictionary = r["stats"]
-		var line := ("Served %d · Best combo %d · Total score %d · Perks %d · Seed %d" if en else "服務 %d 位 · 最高連段 %d · 總業績 %d · 小物 %d 個 · 種子 %d") % [int(s.get("served", 0)), int(s.get("max_combo", 0)), int(s.get("score", 0)), r["perks"].size(), int(r["seed"])]
+		var line := ("Purified %d · Best combo %d · Starlight %d · Trinkets %d · Seed %d" if en else "淨化 %d 隻 · 最高連斬 %d · 總星光 %d · 信物 %d 個 · 種子 %d") % [int(s.get("served", 0)), int(s.get("max_combo", 0)), int(s.get("score", 0)), r["perks"].size(), int(r["seed"])]
 		var l := UI.wrap_label(line, 15, UI.C_DIM)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(l)
@@ -87,7 +87,7 @@ func _rank_bar(before: int, after: int) -> Control:
 		var xi := int(xp)
 		var rk := Meta.rank_for(xi)
 		var pr := Meta.xp_to_next(xi)
-		head.text = ("Rank %d" % rk) if en else ("職級 %d" % rk)
+		head.text = ("Rank %d" % rk) if en else ("守夢階級 %d" % rk)
 		if int(pr[1]) > 0:
 			bar.max_value = float(pr[1])
 			bar.value = float(pr[0])
@@ -96,7 +96,7 @@ func _rank_bar(before: int, after: int) -> Control:
 		else:
 			bar.max_value = 1.0
 			bar.value = 1.0
-			nxt.text = "Max rank" if en else "已達最高職級"
+			nxt.text = "Max rank" if en else "已達最高階級"
 	show.call(float(before))
 	var state := {"rank": Meta.rank_for(before)}
 	_bar_start = func():
@@ -118,5 +118,5 @@ func _rank_up(rk: int, bar: Control) -> void:
 	var u: Dictionary = Meta.UNLOCKS.get(rk, {})
 	if u.is_empty():
 		return
-	var title := ("RANK UP! Rank %d" % rk) if Loc.lang == "en" else ("升職！職級 %d" % rk)
+	var title := ("RANK UP! Rank %d" % rk) if Loc.lang == "en" else ("晉階！守夢階級 %d" % rk)
 	Overlays.info(overlay_parent(), title, ("Unlocked: %s\n\n%s" if Loc.lang == "en" else "解鎖：%s\n\n%s") % [Loc.pick(u, "name"), Loc.pick(u, "desc")], "i_buff")

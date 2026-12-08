@@ -20,7 +20,7 @@ func build() -> void:
 	top.add_child(UI.button("II", func(): Game.main.open_settings(), 20))
 	vb.add_child(top)
 	vb.add_child(UI.expand_spacer())
-	var case_l := UI.label("CASE #000000 · " + ("STATUS: NOT CREATED" if Loc.lang == "en" else "狀態：未建立"), 15, UI.C_GLITCH, HORIZONTAL_ALIGNMENT_CENTER)
+	var case_l := UI.label("DREAM #0 · " + ("WARDEN: UNKNOWN" if Loc.lang == "en" else "守夢人：未知"), 15, UI.C_GLITCH, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(case_l)
 	var title := UI.label(Loc.UI["title"][0], 48 if Platform.landscape else 60, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
@@ -32,13 +32,13 @@ func build() -> void:
 	var sub := UI.label(Loc.UI["subtitle"][0] + "  ·  " + Loc.UI["title"][1], 22, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(sub)
-	var genre := UI.label("Top-down flight action roguelite" if Loc.lang == "en" else "高空飛行砍殺 · Roguelite", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var genre := UI.label("Sky-flight action roguelite" if Loc.lang == "en" else "高空飛行斬夢 · Roguelite", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(genre)
 	var chars := HBoxContainer.new()
 	chars.alignment = BoxContainer.ALIGNMENT_CENTER
 	chars.add_theme_constant_override("separation", 18)
 	var art_k := 0.5 if Platform.landscape else 1.0
-	var row_items := [["player", 6.0 * art_k], ["vs", 0.0], ["late_notice", 4.5 * art_k], ["eternal_monday", 4.5 * art_k]]
+	var row_items := [["player", 6.0 * art_k], ["vs", 0.0], ["monday_clone", 4.0 * art_k], ["eternal_monday", 4.5 * art_k]]
 	for pair in row_items:
 		if pair[0] == "vs":
 			var vs := UI.label("VS", 34, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
@@ -64,9 +64,9 @@ func build() -> void:
 	pitch.add_child(pv)
 	var en := Loc.lang == "en"
 	var lines := [
-		["i_cord", "Fly 360° over the city and slash GIANT complaints. Chain cuts for COMBOS." if en else "在城市上空 360° 自由飛行，砍掉巨型客訴，衝高連段"],
-		["i_glitch", "Break reality to 100 and rewrite a law of physics." if en else "把現實搞壞到 100，就能改寫一條物理法則"],
-		["n_boss", "Climb the floors and beat the boss: the Eternal Monday." if en else "一路往上，打倒魔王「永恆星期一」"],
+		["i_cord", "Fly 360° over a floating city and slash GIANT nightmares. Chain slashes for COMBOS." if en else "在漂浮的眠城上空 360° 自由飛行，斬開巨大的惡夢，衝高連斬"],
+		["i_glitch", "Let the dream collapse to 100 and rewrite one of its laws." if en else "夢境崩壞到 100，就能改寫一條夢境法則"],
+		["n_boss", "Hold the Lighthouse until dawn and defeat the King of Endless Night." if en else "守住夢燈塔撐到天亮，打倒「永夜之王」"],
 	]
 	for ln in lines:
 		var hb := HBoxContainer.new()
@@ -135,13 +135,13 @@ func build() -> void:
 		vb.add_child(UI.label("No sound? Turn off the iPhone silent switch." if en else "沒有聲音？請關閉 iPhone 的靜音開關", 15, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	vb.add_child(UI.expand_spacer())
 	var m: Dictionary = Game.meta
-	var stats := ("Shifts %d · Cleared %d · Best floor %d" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])]) if Loc.lang == "en" else ("值班 %d 次 · 通關 %d 次 · 最高樓層 %d" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])])
+	var stats := ("Nights %d · Dawns %d · Best night %d" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])]) if Loc.lang == "en" else ("守夜 %d 次 · 迎來天亮 %d 次 · 最遠第 %d 夜" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])])
 	vb.add_child(UI.label(stats, 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	var Meta = load("res://src/data/meta.gd")
 	var rk: int = Game.rank()
 	var pr: Array = Meta.xp_to_next(int(m.get("xp", 0)))
 	var u: Dictionary = Meta.next_unlock(rk)
-	var rank_t := ("Rank %d" % rk) if en else ("職級 %d" % rk)
+	var rank_t := ("Rank %d" % rk) if en else ("守夢階級 %d" % rk)
 	if not u.is_empty():
 		rank_t += ("  ·  next: %s (%d XP)" % [Loc.pick(u, "name"), int(pr[1]) - int(pr[0])]) if en else ("  ·  下一個解鎖：%s（還差 %d XP）" % [Loc.pick(u, "name"), int(pr[1]) - int(pr[0])])
 	var rl := UI.label(rank_t, 16, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
@@ -160,9 +160,9 @@ func _handbook() -> void:
 	var en := Loc.lang == "en"
 	var body := ""
 	if en:
-		body = "GOAL: climb the floors and survive the final raid: the Eternal Monday.\n\n1. Complaints have become GIANTS walking in from every side toward the Customer Center.\n2. Drag anywhere for a joystick and fly in any direction. DASH auto-aims at a weak point; hold GRAPPLE to orbit a giant (both burn coffee).\n3. Fly THROUGH a glowing ticket while your trail is GOLD to cut it. Cut them all to resolve the giant.\n4. Chain cuts for a COMBO. Red circle = a swat coming: get out!\n5. Giants reaching the Center, and hits, cost SANITY. 0 Sanity = fired.\n6. Each shift has a timer and a QUOTA of giants. More stars = better rewards.\n7. Hits and time raise REALITY GLITCH; at 100, rewrite a law of physics.\n8. Between shifts, collect perks and upgrade your gear."
+		body = "GOAL: hold the Dream Lighthouse through the night and defeat the King of Endless Night.\n\n1. Nightmares have swollen into GIANTS walking in from every side toward the Lighthouse.\n2. Drag anywhere for a joystick and fly in any direction. DASH auto-aims at a core; hold MOONTHREAD to orbit a giant (both burn stardust, which refills).\n3. Fly THROUGH a glowing core while your trail is GOLD to slash it. Slash them all to purify the giant. Each slash refreshes your dash: chain them!\n4. Purified giants drop star shards: fly through them for stardust (and sometimes Dream Light).\n5. Chain slashes for a COMBO; every 10 sets off a STARBURST. Red circle = a swat coming: get out!\n6. Giants reaching the Lighthouse, and hits, cost DREAM LIGHT. At 0 the light goes out.\n7. Each night has a timer and a PURIFY goal. More stars = better rewards.\n8. Hits and time raise DREAM COLLAPSE; at 100, rewrite a law of the dream."
 	else:
-		body = "目標：一路往上，撐過最終戰「永恆星期一」。\n\n1. 客訴膨脹成「巨人」，從四面八方走向中央的客服中心。\n2. 在畫面上拖曳出現搖桿，往 360° 任意方向飛；「衝刺」自動瞄準弱點，按住「鉤索」繞著巨人轉（都會耗咖啡）。\n3. 軌跡變「金色」時穿過發光的弱點就能砍掉；砍光弱點＝解決巨人。\n4. 連續砍中會累積「連段」。紅色圓圈＝巨人要拍你，快離開！\n5. 巨人踩到客服中心、被打中都會扣「理智」，歸零就被開除。\n6. 每班有時間限制和「業績目標」（要解決幾個巨人），星星越多獎勵越好。\n7. 被打中和時間會讓「現實崩壞」上升，滿 100 可以改寫一條物理法則。\n8. 班與班之間收集辦公小物、升級裝備。"
+		body = "目標：守住夢燈塔撐到天亮，打倒「永夜之王」。\n\n1. 惡夢膨脹成「巨夢」，從四面八方走向中央的夢燈塔。\n2. 在畫面上拖曳出現搖桿，往 360° 任意方向飛；「衝刺」自動瞄準夢核，按住「月光絲」繞著巨夢轉（都會耗星塵，星塵會回復）。\n3. 軌跡變「金色」時穿過發光的夢核就能斬開；斬光夢核＝淨化巨夢。每斬中一次，衝刺立刻再充能：連續衝起來！\n4. 淨化後會掉落「星屑」：飛過去收集，補充星塵（有時還能回復夢光）。\n5. 連續斬中會累積「連斬」，每 10 連斬引爆一次「流星爆發」。紅色圓圈＝巨夢要拍你，快離開！\n6. 巨夢撞上燈塔、被打中都會失去「夢光」，歸零燈塔就熄滅了。\n7. 每一夜有時間限制和「淨化目標」，星星越多獎勵越好。\n8. 被打中和時間會讓「夢境崩壞」上升，滿 100 可以改寫一條夢境法則。"
 	Overlays.info(overlay_parent(), Loc.t("how_to"), body, "i_lanyard")
 
 
@@ -204,7 +204,7 @@ func _daily_panel() -> void:
 	vb.add_theme_constant_override("separation", 10)
 	p.add_child(vb)
 	vb.add_child(UI.label(("Daily missions · %s" if en else "每日任務 · %s") % d["date"], 24, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(UI.label("Progress counts across every shift today. Resets at midnight." if en else "今天所有值班都會累積進度，午夜重置。", 15, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("Progress counts across every night today. Resets at midnight." if en else "今天所有守夜都會累積進度，午夜重置。", 15, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	var refresh := func():
 		root.queue_free()
 		Game.save_meta()
@@ -275,7 +275,7 @@ func _daily_panel() -> void:
 	cv.add_child(crow)
 	vb.add_child(cp)
 	if Game.has_saved_run():
-		vb.add_child(UI.label("Starting the challenge replaces your saved shift." if en else "注意：開始挑戰會取代目前存檔中的值班。", 14, UI.C_WARN, HORIZONTAL_ALIGNMENT_CENTER))
+		vb.add_child(UI.label("Starting the challenge replaces your saved run." if en else "注意：開始挑戰會取代目前存檔中的守夜。", 14, UI.C_WARN, HORIZONTAL_ALIGNMENT_CENTER))
 	var close := UI.button(Loc.t("close"), func(): root.queue_free(), 20)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vb.add_child(close)

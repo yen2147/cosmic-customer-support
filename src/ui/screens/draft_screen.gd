@@ -22,7 +22,7 @@ func build() -> void:
 	top.add_child(UI.expand_spacer())
 	top.add_child(_rank_badge(rank))
 	vb.add_child(top)
-	var title := UI.label("Interview: pick your specialty" if en else "入職面談：選擇你的專長", 30 if Platform.landscape else 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := UI.label("Warden's oath: choose your path" if en else "守夢人宣誓：選擇你的流派", 30 if Platform.landscape else 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	title.add_theme_constant_override("outline_size", 8)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -50,7 +50,7 @@ func build() -> void:
 	vb.add_child(grid)
 	if Meta.has(rank, "overtime"):
 		var ot := CheckBox.new()
-		ot.text = ("Overtime: +1 quota every shift, XP ×1.5" if en else "加班模式：每班業績目標 +1，經驗 ×1.5")
+		ot.text = ("Long Night: +1 purify goal every night, XP ×1.5" if en else "長夜模式：每夜淨化目標 +1，經驗 ×1.5")
 		ot.add_theme_font_size_override("font_size", 18)
 		ot.button_pressed = _overtime
 		ot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -68,7 +68,7 @@ func _rank_badge(rank: int) -> Control:
 	var en := Loc.lang == "en"
 	var xp := int(Game.meta.get("xp", 0))
 	var prog := Meta.xp_to_next(xp)
-	var t := ("Rank %d" % rank) if en else ("職級 %d" % rank)
+	var t := ("Rank %d" % rank) if en else ("階級 %d" % rank)
 	if int(prog[1]) > 0:
 		t += "  ·  %d/%d XP" % [int(prog[0]), int(prog[1])]
 	return UI.label(t, 17, UI.C_ACCENT)
@@ -105,7 +105,7 @@ func _track_panel(id: String, rank: int, w: float) -> Control:
 	v.add_child(gift)
 	if locked:
 		p.modulate = Color(0.55, 0.55, 0.6)
-		var lk := UI.label(("Unlocks at Rank %d" % int(tr["rank"])) if en else ("職級 %d 解鎖" % int(tr["rank"])), 16, UI.C_WARN, HORIZONTAL_ALIGNMENT_CENTER)
+		var lk := UI.label(("Unlocks at Rank %d" % int(tr["rank"])) if en else ("階級 %d 解鎖" % int(tr["rank"])), 16, UI.C_WARN, HORIZONTAL_ALIGNMENT_CENTER)
 		lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(lk)
 	var tid := id
@@ -115,7 +115,7 @@ func _track_panel(id: String, rank: int, w: float) -> Control:
 			return
 		if locked:
 			Audio.sfx("error")
-			Overlays.toast(overlay_parent(), ("Reach Rank %d to unlock" % int(tr["rank"])) if en else ("升到職級 %d 才能選" % int(tr["rank"])), UI.C_WARN)
+			Overlays.toast(overlay_parent(), ("Reach Rank %d to unlock" % int(tr["rank"])) if en else ("升到階級 %d 才能選" % int(tr["rank"])), UI.C_WARN)
 			return
 		Audio.sfx("click")
 		_pick = tid
@@ -163,7 +163,7 @@ func _refresh() -> void:
 		p.scale = Vector2.ONE
 	if _go != null:
 		var tr: Dictionary = Meta.TRACKS[_pick]
-		_go.text = ("Start shift: %s" % Loc.pick(tr, "name")) if Loc.lang == "en" else ("開始值班：%s" % Loc.pick(tr, "name"))
+		_go.text = ("Begin the night: %s" % Loc.pick(tr, "name")) if Loc.lang == "en" else ("開始守夜：%s" % Loc.pick(tr, "name"))
 
 func _start() -> void:
 	Audio.sfx("stamp")

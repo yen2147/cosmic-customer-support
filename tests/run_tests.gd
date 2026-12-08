@@ -17,7 +17,7 @@ var current := ""
 func _init() -> void:
 	var t0 := Time.get_ticks_msec()
 	var suites := [
-		"test_data_integrity", "test_flight", "test_dash", "test_grapple", "test_spawns", "test_cut", "test_slow", "test_ordered", "test_armored",
+		"test_data_integrity", "test_flight", "test_dash", "test_flow", "test_grapple", "test_spawns", "test_cut", "test_slow", "test_ordered", "test_armored",
 		"test_combo", "test_attacks", "test_stomp", "test_glitch_rewrite", "test_rules", "test_perks", "test_specials",
 		"test_boss", "test_quota_stars", "test_determinism", "test_fuzz", "test_bot_shifts", "test_assist_pressure",
 	]
@@ -169,6 +169,81 @@ func test_dash() -> void:
 	b.set_move(Vector2(-1, 0))   # pushing away from it
 	b.dash()
 	check(b.vel.x < 0.0, "no auto-aim behind you")
+
+## v0.9 flow mechanics: cut refresh, star shards, Starburst.
+func test_flow() -> void:
+	# Every cut resets the dash cooldown and refunds stardust.
+	var a = quiet()
+	var g: Dictionary = G(a, "monday_clone", 3)
+	var wp: Vector2 = a.point_pos(g, g["points"][0])
+	a.pos = wp + Vector2(-200, 0)
+	a.set_move(Vector2(1, 0))
+	a.coffee = 50.0
+	a.dash()
+	var after_dash: float = a.coffee
+	var cut_seen := false
+	for i in 40:
+		a.tick(1.0 / 60.0)
+		if types(a).has("cut"):
+			cut_seen = true
+			break
+		a.events.clear()
+	check(cut_seen, "flow: aimed dash cuts")
+	check(a.dash_cd == 0.0 and a.can_dash(), "flow: a cut refreshes the dash at once")
+	check(a.coffee >= after_dash + a.CUT_REFUND - 0.01, "flow: a cut refunds stardust")
+	# Purified nightmares drop star shards; flying close collects them.
+	var b = quiet()
+	var g2: Dictionary = G(b, "monday_clone", 1)
+	b._auto_cut(g2, "test")
+	check(b.find(int(g2["uid"])) == null and b.shards.size() == 2, "shards: a purified nightmare drops 2 shards")
+	var v = quiet()
+	var g3: Dictionary = G(v, "courier", 5)
+	for i in 5:
+		v._auto_cut(g3, "test")
+	check(v.shards.size() == 3, "shards: a constellation whale drops 3")
+	b.coffee = 10.0
+	b.hp = 30
+	b.pos = (Vector2(b.shards[0]["pos"]) + Vector2(b.shards[1]["pos"])) * 0.5 + Vector2(0, 50)
+	b.events.clear()
+	var got := 0
+	for i in 120:
+		b.tick(1.0 / 60.0)
+		for e in b.events:
+			if e["type"] == "shard":
+				got += 1
+		b.events.clear()
+	check(got == 2 and b.shards.is_empty(), "shards: magnetize and collect")
+	check(b.coffee > 10.0 or b.hp > 30, "shards: give stardust or Dream Light")
+	var e2 = quiet()
+	var g4: Dictionary = G(e2, "monday_clone", 1)
+	e2._auto_cut(g4, "test")
+	e2.pos = Vector2(200, 200)
+	run(e2, e2.SHARD_LIFE + 0.5)
+	check(e2.shards.is_empty(), "shards: uncollected shards fade away")
+	var kinds := {}
+	for seed in 60:
+		var r = quiet({"seed": seed})
+		var gg: Dictionary = G(r, "monday_clone", 1)
+		r._auto_cut(gg, "test")
+		for sd in r.shards:
+			kinds[sd["kind"]] = true
+	check(kinds.has("dust") and kinds.has("light"), "shards: both kinds drop")
+	# Starburst every 10 combo: one free cut on each nearby nightmare.
+	var c = quiet()
+	var near1: Dictionary = G(c, "monday_clone", 3, c.pos + Vector2(150, 0))
+	var near2: Dictionary = G(c, "monday_clone", 3, c.pos + Vector2(-150, 60))
+	var far: Dictionary = G(c, "monday_clone", 3, c.pos + Vector2(0, -900))
+	c.combo = c.BURST_EVERY - 1
+	c._cut(near1, near1["points"][0], c.slash_speed(), c.slash_speed())
+	c.events.clear()
+	c.tick(1.0 / 60.0)
+	var burst := false
+	for e in c.events:
+		if e["type"] == "starburst":
+			burst = true
+	check(burst and c.bursts == 1, "starburst fires at %d combo" % c.BURST_EVERY)
+	check(c.alive_points(near2) == 2 and c.alive_points(far) == 3, "starburst cuts nearby nightmares only")
+	check(c.alive_points(near1) == 1, "starburst also cuts the giant you just hit")
 
 func test_grapple() -> void:
 	var sh = quiet()

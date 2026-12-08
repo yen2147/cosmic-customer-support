@@ -1,5 +1,5 @@
 extends "res://src/ui/screens/screen_base.gd"
-## 巨型奧客來襲 — the top-down flight shift screen (v0.8).
+## 巨夢來襲 — the top-down flight night screen (v0.9 夢境守望者).
 ## Layout (both orientations): top bar, HUD, glitch meter, the 2.5D arena (camera follows you), and a
 ## gauge strip (coffee, speed vs. cut threshold, combo). Left thumb: floating joystick (360° flight);
 ## right thumb: DASH (auto-aimed slash) and GRAPPLE (hold to orbit a giant). Keyboard: WASD/arrows,
@@ -232,7 +232,7 @@ func _process(delta: float) -> void:
 			_big_text(str(ceili(_count)), UI.C_TEXT)
 		if _count <= 0.0:
 			_state = "play"
-			_big_text("GO!" if Loc.lang == "en" else "出動！", UI.C_GOLD)
+			_big_text("GO!" if Loc.lang == "en" else "起飛！", UI.C_GOLD)
 			Audio.sfx("phone")
 	elif _state == "play" and not _paused():
 		if _hitstop > 0.0:
@@ -275,7 +275,7 @@ func _handle(e: Dictionary) -> void:
 			var g = sh.find(int(e["uid"]))
 			if g != null and g["vip"]:
 				Audio.sfx("phone")
-				_big_text(("VIP: cut in order!" if en else "VIP 來了：依編號順序砍！") if not g["boss"] else ("BOSS!" if en else "魔王降臨！"), UI.C_GOLD)
+				_big_text(("Constellation Beast: cut the stars in order!" if en else "星座巨獸：依星序淨化！") if not g["boss"] else ("THE KING OF NIGHT!" if en else "永夜之王降臨！"), UI.C_GOLD)
 			else:
 				Audio.sfx("complaint", 0.1, -6.0)
 		"hook":
@@ -287,7 +287,7 @@ func _handle(e: Dictionary) -> void:
 			Audio.sfx_pitch("whoosh", 1.15 if e.get("aimed", false) else 0.95, -3.0)
 			_buzz(12)
 		"tired":
-			Overlays.float_number(fx, "No coffee!" if en else "咖啡不夠！", UI.C_DIM, _g(e["at"]))
+			Overlays.float_number(fx, "No stardust!" if en else "星塵不夠！", UI.C_DIM, _g(e["at"]))
 			Audio.sfx("block", 0.0, -8.0)
 		"miss":
 			arena.on_miss(e["at"])
@@ -307,7 +307,7 @@ func _handle(e: Dictionary) -> void:
 			_hitstop = maxf(_hitstop, (0.075 if e["crit"] else 0.045) + (0.025 if e["killed"] else 0.0))
 			_buzz(45 if e["crit"] else 25)
 			var cb := int(e["combo"])
-			if cb in [5, 10, 15, 20, 30, 40, 50]:
+			if cb in [5, 15, 25, 35] or (cb > 40 and cb % 10 == 5):
 				_big_text(("%d COMBO!" % cb) if en else ("連段 %d！" % cb), UI.C_GOLD)
 				Audio.sfx("buff")
 			if combo_label != null:
@@ -316,13 +316,30 @@ func _handle(e: Dictionary) -> void:
 				tw.tween_property(combo_label, "scale", Vector2.ONE, 0.18).from(Vector2(1.35, 1.35))
 		"auto":
 			arena.on_cut(e["at"], false, true)
-			Overlays.float_number(fx, "AUTO" if en else "自動", UI.C_ACCENT, _g(e["at"]))
-			Audio.sfx("card", 0.1, -4.0)
+			if e.get("src", "") == "burst":
+				Overlays.float_number(fx, "+%d" % int(e["score"]), UI.C_GOLD, _g(e["at"]))
+			else:
+				Overlays.float_number(fx, "AUTO" if en else "自動", UI.C_ACCENT, _g(e["at"]))
+				Audio.sfx("card", 0.1, -4.0)
+		"starburst":
+			arena.on_starburst(e["at"], sh.BURST_R)
+			_big_text("STARBURST!" if en else "流星爆發！", UI.C_GOLD)
+			Audio.sfx("crit", 0.0, -1.0)
+			Audio.sfx("buff", 0.05, -3.0)
+			_hitstop = maxf(_hitstop, 0.09)
+			_buzz(60)
+		"shard":
+			if e["kind"] == "light":
+				Overlays.float_number(fx, ("+%d Light" if en else "+%d 夢光") % sh.SHARD_LIGHT, UI.C_GOOD, _g(e["at"]))
+				Audio.sfx("heal", 0.1, -6.0)
+			else:
+				Overlays.float_number(fx, ("+%d Stardust" if en else "+%d 星塵") % int(sh.SHARD_DUST), Color("e0b48a"), _g(e["at"]))
+				Audio.sfx_pitch("card", 1.5, -8.0)
 		"slow":
-			Overlays.float_number(fx, "TOO SLOW" if en else "太慢！砍不動", UI.C_DIM, _g(e["at"]))
+			Overlays.float_number(fx, "TOO SLOW" if en else "太慢！斬不動", UI.C_DIM, _g(e["at"]))
 			Audio.sfx("block", 0.0, -4.0)
 		"order":
-			Overlays.float_number(fx, "In order!" if en else "照編號順序！", UI.C_WARN, _g(e["at"]))
+			Overlays.float_number(fx, "In order!" if en else "照星序！", UI.C_WARN, _g(e["at"]))
 			Audio.sfx("error", 0.0, -6.0)
 		"resolve":
 			var rp := Vector2(float(e["x"]), float(e["y"]))
@@ -349,34 +366,34 @@ func _handle(e: Dictionary) -> void:
 		"shoot":
 			Audio.sfx("card", 0.1, -2.0)
 		"hurt":
-			Overlays.float_number(fx, ("-%d Sanity" if en else "-%d 理智") % int(e["dmg"]), UI.C_HP, _g(e["at"]), true)
+			Overlays.float_number(fx, ("-%d Light" if en else "-%d 夢光") % int(e["dmg"]), UI.C_HP, _g(e["at"]), true)
 			Audio.sfx("hit_player")
 			arena.on_hurt()
 			Game.main.shake(6.0)
 			_hitstop = maxf(_hitstop, 0.06)
 			_buzz(120)
 		"forgiven":
-			Overlays.float_number(fx, "Undo!" if en else "便利貼：不算！", UI.C_ACCENT, _g(e["at"]))
+			Overlays.float_number(fx, "Undo!" if en else "殘影復原了！", UI.C_ACCENT, _g(e["at"]))
 			Audio.sfx("block")
 		"snap":
 			Audio.sfx("debuff", 0.1, -6.0)
 		"stomp":
 			var sg = sh.find(int(e["uid"]))
 			arena.on_resolve(String(sg["id"]) if sg != null else "monday_clone", Vector2(float(e["x"]), float(e["y"])), float(sg["h"]) if sg != null else 320.0, false)
-			Overlays.toast(fx, ("A giant stomped the Center! -%d Sanity" if en else "巨人踩到客服中心！-%d 理智") % int(e["stress"]), UI.C_HP)
+			Overlays.toast(fx, ("A nightmare reached the Lighthouse! -%d Light" if en else "巨夢撞上了夢燈塔！-%d 夢光") % int(e["stress"]), UI.C_HP)
 			Audio.sfx("death")
 			Game.main.shake(14.0)
 		"grow":
-			Overlays.float_number(fx, "+1!" if en else "又多一個！", UI.C_WARN, _g(e["at"]))
+			Overlays.float_number(fx, "+1!" if en else "又冒出一個！", UI.C_WARN, _g(e["at"]))
 		"restore":
-			Overlays.toast(fx, "Shredder restored a weak point!" if en else "碎紙機課長修復了一個弱點！", UI.C_WARN)
+			Overlays.toast(fx, "The Rust Knight re-forged a core!" if en else "鏽甲騎士重鑄了一顆夢核！", UI.C_WARN)
 		"combo_break":
 			if int(e["combo"]) >= 3:
 				var why := ""
 				match String(e["why"]):
-					"idle": why = "Too slow" if en else "太久沒砍"
+					"idle": why = "Too slow" if en else "太久沒斬"
 					"hit": why = "Got hit" if en else "被打中"
-					"stomp": why = "Stomp" if en else "中心被踩"
+					"stomp": why = "Lighthouse hit" if en else "燈塔被撞"
 				Overlays.float_number(fx, ("Combo lost · %s" if en else "連段中斷・%s") % why, UI.C_DIM, combo_label.global_position + combo_label.size * 0.5)
 				Audio.sfx("debuff", 0.0, -4.0)
 		"glitch_tier":
@@ -384,7 +401,7 @@ func _handle(e: Dictionary) -> void:
 			Game.main.set_glitch(_glitch_intensity(), 1.0)
 			_big_text("【%s】" % Loc.tier_name(int(e["tier"])), GlitchMeter.BAND_COLORS[int(e["tier"])])
 		"quota":
-			_big_text("QUOTA MET! Keep scoring!" if en else "業績達標！繼續衝分數！", UI.C_GOOD)
+			_big_text("GOAL MET! Keep shining!" if en else "守夜目標達成！繼續收集星光！", UI.C_GOOD)
 			Audio.sfx("victory", 0.0, -6.0)
 		"rewrite":
 			_on_release()
@@ -414,17 +431,17 @@ func _sync_hud() -> void:
 	else:
 		timer_label.text = "%d:%02d" % [int(tl) / 60, int(tl) % 60]
 		timer_label.add_theme_color_override("font_color", UI.C_HP if tl < 10.0 and fmod(tl, 1.0) > 0.5 else UI.C_TEXT)
-	score_label.text = ("Score %d" if en else "業績 %d") % sh.score
+	score_label.text = ("Starlight %d" if en else "星光 %d") % sh.score
 	if sh.kind == "boss":
 		var b = null
 		for g in sh.giants:
 			if g["boss"]:
 				b = g
-		quota_label.text = ("Boss beaten!" if en else "魔王擊退！") if sh.boss_defeated else (("Beat the boss" if en else "目標：擊退魔王") if b == null else (("Boss %d/%d" if en else "魔王 %d/%d 階段") % [int(b["stage"]), int(b["stages"])]))
+		quota_label.text = ("Night lifted!" if en else "永夜退散！") if sh.boss_defeated else (("Break the King" if en else "目標：淨化永夜之王") if b == null else (("King %d/%d" if en else "永夜 %d/%d 階段") % [int(b["stage"]), int(b["stages"])]))
 	else:
-		quota_label.text = ("Giants %d/%d" if en else "解決 %d/%d") % [sh.served, sh.quota_n]
+		quota_label.text = ("Purified %d/%d" if en else "淨化 %d/%d") % [sh.served, sh.quota_n]
 	quota_label.add_theme_color_override("font_color", UI.C_GOOD if sh.quota_met() else UI.C_TEXT)
-	hp_label.text = ("Sanity %d/%d" if en else "理智 %d/%d") % [maxi(0, sh.hp), sh.max_hp]
+	hp_label.text = ("Light %d/%d" if en else "夢光 %d/%d") % [maxi(0, sh.hp), sh.max_hp]
 	if sh.combo >= 2:
 		combo_label.text = ("%d COMBO ×%.1f" if en else "連段 %d ×%.1f") % [sh.combo, sh.combo_mult() * sh.glitch_mult()]
 		combo_label.modulate.a = 0.45 + 0.55 * clampf(sh.combo_t / 3.0, 0.0, 1.0)
@@ -488,7 +505,7 @@ func _draw_gauges(c: Control) -> void:
 	var lw := 64.0
 	var bw := w - lw - 8.0
 	# Coffee.
-	c.draw_string(f, Vector2(0, 19), "Coffee" if en else "咖啡", HORIZONTAL_ALIGNMENT_LEFT, lw, 16, Color("e0b48a"))
+	c.draw_string(f, Vector2(0, 19), "Stardust" if en else "星塵", HORIZONTAL_ALIGNMENT_LEFT, lw, 16, Color("e0b48a"))
 	var cr := Rect2(lw, 6, bw, 14)
 	c.draw_rect(cr, Color("1a1424"))
 	var ck: float = sh.coffee / maxf(1.0, sh.coffee_max)
@@ -510,7 +527,7 @@ func _draw_gauges(c: Control) -> void:
 	c.draw_rect(Rect2(nx - 2, sr.position.y - 4, 4, sr.size.y + 8), UI.C_HP)
 	c.draw_rect(sr, UI.C_EDGE, false, 2.0)
 	if fast:
-		c.draw_string(f, Vector2(nx + 6, sr.position.y + 12), "CUT!" if en else "砍得動！", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.C_EDGE)
+		c.draw_string(f, Vector2(nx + 6, sr.position.y + 12), "CUT!" if en else "斬得動！", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.C_EDGE)
 
 # ------------------------------------------------------------------ input
 
@@ -625,16 +642,16 @@ func _close_modal() -> void:
 func _shift_title() -> String:
 	var en := Loc.lang == "en"
 	match sh.kind:
-		"elite": return "VIP Raid" if en else "VIP 來襲"
-		"boss": return "Final Raid: The Eternal Monday" if en else "最終戰：永恆星期一"
-	return "Giant Complaints Incoming" if en else "巨型奧客來襲"
+		"elite": return "Constellation Beast" if en else "星座巨獸"
+		"boss": return "Final Night: King of Endless Night" if en else "最終夜：永夜之王"
+	return "Nightmares Rising" if en else "巨夢來襲"
 
 func _show_intro() -> void:
 	_state = "intro"
 	var en := Loc.lang == "en"
 	var vb := _modal_root()
 	var fl := int(Game.run.data["floor"]) if Game.run != null else 1
-	var t := UI.label(("Floor %d · " % fl if en else "第 %d 層・" % fl) + _shift_title(), 30, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var t := UI.label(("Night %d · " % fl if en else "第 %d 夜・" % fl) + _shift_title(), 30, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	t.add_theme_constant_override("outline_size", 8)
@@ -645,20 +662,20 @@ func _show_intro() -> void:
 	p.add_child(pv)
 	var goal := ""
 	if sh.kind == "boss":
-		goal = "Goal: clear all 3 stages of the Eternal Monday before time runs out." if en else "目標：時間內砍完永恆星期一 3 個階段的弱點。"
+		goal = "Goal: purify all 3 phases of the King of Endless Night before dawn runs out." if en else "目標：在時間內淨化永夜之王的 3 個階段。"
 	else:
-		goal = ("Goal: resolve %d giants in %d seconds." if en else "目標：%d 秒內解決 %d 個巨人。") % ([sh.quota_n, int(sh.duration)] if en else [int(sh.duration), sh.quota_n])
+		goal = ("Goal: purify %d nightmares in %d seconds." if en else "目標：%d 秒內淨化 %d 個巨夢。") % ([sh.quota_n, int(sh.duration)] if en else [int(sh.duration), sh.quota_n])
 	pv.add_child(UI.wrap_label(goal, 22, UI.C_TEXT))
 	var tg: Array = sh.star_targets()
-	pv.add_child(UI.wrap_label(("★ goal met   ★★ %d pts   ★★★ %d pts" if en else "★ 達成目標　★★ %d 分　★★★ %d 分") % [int(tg[0]), int(tg[1])], 19, UI.C_GOLD))
+	pv.add_child(UI.wrap_label(("★ goal met   ★★ %d pts   ★★★ %d pts" if en else "★ 達成目標　★★ %d 星光　★★★ %d 星光") % [int(tg[0]), int(tg[1])], 19, UI.C_GOLD))
 	if sh.kind == "elite":
-		pv.add_child(UI.wrap_label("VIP couriers: cut their 5 weak points IN NUMBER ORDER. Worth 2 giants and ×3 score." if en else "VIP 快遞員：5 個弱點要「依編號順序」砍。算 2 個業績、分數 ×3。", 18, UI.C_ACCENT))
+		pv.add_child(UI.wrap_label("Constellation Whales: cut their 5 star-cores IN NUMBER ORDER. Count as 2 and give ×3 starlight." if en else "星座巨鯨：5 顆星核要「依星序」淨化。算 2 隻、星光 ×3。", 18, UI.C_ACCENT))
 	var news := _new_giant_note()
 	if news != "":
 		pv.add_child(UI.wrap_label(news, 18, UI.C_ACCENT))
-	pv.add_child(UI.wrap_label("Left thumb: drag anywhere to fly in any direction. Right: DASH slashes the nearest weak point; hold GRAPPLE to orbit a giant. Keyboard: WASD + Space / Shift." if en else "左手：在畫面任意處拖曳＝往 360° 任意方向飛。右手：「衝刺」自動瞄準附近弱點砍下去；按住「鉤索」繞著巨人轉。鍵盤：WASD＋空白鍵／Shift。", 17, UI.C_DIM))
+	pv.add_child(UI.wrap_label("Left thumb: drag anywhere to fly. Right: DASH slashes the nearest core (each cut refunds your dash!); hold MOONTHREAD to orbit a giant. Keyboard: WASD + Space / Shift." if en else "左手：任意處拖曳＝360° 飛行。右手：「衝刺」自動瞄準附近夢核（每斬一顆就立刻刷新衝刺！）；按住「月光絲」繞著巨夢轉。鍵盤：WASD＋空白鍵／Shift。", 17, UI.C_DIM))
 	vb.add_child(p)
-	var go := UI.button("Go!" if en else "出動！", func():
+	var go := UI.button("Go!" if en else "起飛！", func():
 		_close_modal()
 		_state = "countdown"
 		_count = 3.0
@@ -679,7 +696,7 @@ func _new_giant_note() -> String:
 		lines.append("%s：%s" % [Loc.pick(Desk.CUSTOMERS[id], "name"), Loc.pick(Desk.CUSTOMERS[id], "tip")])
 	if lines.is_empty():
 		return ""
-	return ("New giants!\n" if en else "新的巨人出現！\n") + "\n".join(lines)
+	return ("New nightmares!\n" if en else "新的巨夢出現！\n") + "\n".join(lines)
 
 func _show_rewrite() -> void:
 	if sh.phase != "rewrite" or (_modal != null and is_instance_valid(_modal)):
@@ -692,7 +709,7 @@ func _show_rewrite() -> void:
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	title.add_theme_constant_override("outline_size", 10)
 	vb.add_child(title)
-	var sub := "Glitch hit 100! Time stops. Choose a new law of physics for this shift:" if en else "崩壞指數滿 100！時間暫停。選一條這班生效的新物理法則："
+	var sub := "Dream Collapse hit 100! The dream holds its breath. Choose a new law for tonight:" if en else "夢境崩壞滿 100！夢屏住了呼吸。選一條今晚生效的夢境法則："
 	vb.add_child(UI.wrap_label(sub, 19, UI.C_TEXT))
 	for rid in sh.rewrite_choices:
 		var info: Dictionary = Desk.RULES[rid]
@@ -737,15 +754,15 @@ func _show_end() -> void:
 	var col := UI.C_GOLD
 	match String(r.get("why", "time")):
 		"fired":
-			title = "Sanity hit zero…" if en else "理智歸零……"
+			title = "Your Dream Light ran out…" if en else "夢光耗盡了……"
 			col = UI.C_HP
 		"boss":
-			title = "The Monday is over!" if en else "星期一，終於結束了！"
+			title = "Dawn breaks over Somnia!" if en else "眠城，天亮了！"
 		_:
 			if r.get("met", false):
-				title = "Shift complete!" if en else "下班！"
+				title = "Night held!" if en else "守住這一夜！"
 			else:
-				title = "Quota missed…" if en else "業績未達標……"
+				title = "Goal missed…" if en else "守夜目標未達成……"
 				col = UI.C_WARN
 	Audio.sfx("victory" if r.get("met", false) else "defeat")
 	Game.main.set_glitch(0.0)
@@ -775,7 +792,7 @@ func _show_end() -> void:
 	vb.add_child(score_l)
 	var target_score := int(r.get("score", 0))
 	var tw2 := score_l.create_tween()
-	tw2.tween_method(func(v: float): score_l.text = (("Score %d" if en else "業績 %d") % int(v)), 0.0, float(target_score), 1.0)
+	tw2.tween_method(func(v: float): score_l.text = (("Starlight %d" if en else "星光 %d") % int(v)), 0.0, float(target_score), 1.0)
 	var p := UI.panel(Color("231d3a"), 4)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -784,16 +801,16 @@ func _show_end() -> void:
 	p.add_child(grid)
 	var rows := []
 	if sh.kind != "boss":
-		rows.append([("Giants resolved" if en else "解決巨人"), "%d / %d" % [int(r["served"]), int(r["quota"])], UI.C_GOOD if r["met"] else UI.C_WARN])
+		rows.append([("Nightmares purified" if en else "淨化巨夢"), "%d / %d" % [int(r["served"]), int(r["quota"])], UI.C_GOOD if r["met"] else UI.C_WARN])
 	rows.append([("Best combo" if en else "最高連段"), str(int(r["max_combo"])), UI.C_TEXT])
-	rows.append([("Best giant" if en else "單一巨人最高分"), str(int(r["best_customer"])), UI.C_TEXT])
-	rows.append([("Center stomped" if en else "中心被踩"), str(int(r["angry"])), UI.C_HP if int(r["angry"]) > 0 else UI.C_TEXT])
+	rows.append([("Best nightmare" if en else "單隻最高星光"), str(int(r["best_customer"])), UI.C_TEXT])
+	rows.append([("Lighthouse hits" if en else "燈塔被撞"), str(int(r["angry"])), UI.C_HP if int(r["angry"]) > 0 else UI.C_TEXT])
 	rows.append([("Hits taken" if en else "被打中"), str(int(r["mistakes"])), UI.C_TEXT])
 	if int(r.get("time_bonus", 0)) > 0:
 		rows.append([("Time bonus" if en else "提早完成加分"), "+%d" % int(r["time_bonus"]), UI.C_GOLD])
 	if int(r.get("missing", 0)) > 0:
-		rows.append([("Quota penalty" if en else "未達標懲罰"), ("-%d Sanity" if en else "-%d 理智") % (4 * int(r["missing"])), UI.C_HP])
-	rows.append([("Sanity lost" if en else "失去理智"), str(int(r["stress"])), UI.C_HP if int(r["stress"]) > 0 else UI.C_TEXT])
+		rows.append([("Missed goal" if en else "未達標懲罰"), ("-%d Light" if en else "-%d 夢光") % (4 * int(r["missing"])), UI.C_HP])
+	rows.append([("Light lost" if en else "失去夢光"), str(int(r["stress"])), UI.C_HP if int(r["stress"]) > 0 else UI.C_TEXT])
 	for row in rows:
 		grid.add_child(UI.label(row[0], 20, UI.C_DIM))
 		grid.add_child(UI.label(row[1], 20, row[2], HORIZONTAL_ALIGNMENT_RIGHT))
@@ -802,7 +819,7 @@ func _show_end() -> void:
 	if String(r.get("why", "")) == "fired" or (sh.kind == "boss" and not r.get("boss_defeated", false)):
 		next_txt = "See results" if en else "查看結果"
 	elif not r.get("met", false):
-		vb.add_child(UI.wrap_label("Missing the quota costs Sanity and gives fewer reward choices." if en else "沒達標會扣理智，獎勵選項也比較少。", 17, UI.C_WARN))
+		vb.add_child(UI.wrap_label("Missing the goal costs Dream Light and gives fewer reward choices." if en else "沒達標會扣夢光，獎勵選項也比較少。", 17, UI.C_WARN))
 	var go := UI.button(next_txt, func():
 		_close_modal()
 		Game.finish_shift(), 26, Color("2f6f5a"))
@@ -812,26 +829,26 @@ func _show_end() -> void:
 func _show_help() -> void:
 	var en := Loc.lang == "en"
 	var vb := _modal_root(0.85)
-	vb.add_child(UI.label("How to fight giants" if en else "怎麼對付巨人", 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("How to purify nightmares" if en else "怎麼淨化巨夢", 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var lines := []
 	if en:
-		lines = ["1. Drag anywhere on the left side: a joystick appears. Fly in any of 360° over the city (keyboard: WASD / arrows).",
-			"2. DASH (big button, Space) bursts forward and auto-aims at a weak point near your stick direction. Costs COFFEE.",
-			"3. Fly THROUGH a glowing ticket while your trail is GOLD (speed past the red notch) to cut it. Hold GRAPPLE (Shift) to hook a giant and orbit it — push the stick sideways to speed up.",
-			"4. Cut all of a giant's tickets to resolve it. Faster cuts and COMBOS score more; resolving far from the Center scores more.",
-			"5. Red circle = the giant is about to swat. Get out! Getting hit costs Sanity and breaks your combo.",
-			"6. Giants walk in from every side toward the Customer Center in the middle and stomp it: big Sanity loss. Edge arrows and the minimap show where they are.",
-			"7. Numbered tickets (VIP) must be cut IN ORDER. Steel tickets need 2 cuts and more speed.",
-			"8. Glitch: 30 turbulence pushes you · 60 score ×1.5 · 90 ×2 · 100 rewrite a law of physics!"]
+		lines = ["1. Drag anywhere: a joystick appears. Fly 360° over Somnia (keyboard: WASD / arrows).",
+			"2. DASH (big button, Space) bursts forward and auto-aims at a core near your stick direction. Costs STARDUST, which refills.",
+			"3. Fly THROUGH a glowing core while your trail is GOLD to cut it. Every cut refunds your dash and a little stardust: chain them!",
+			"4. Hold MOONTHREAD (Shift) to hook a nightmare and orbit it; push the stick sideways to spin faster.",
+			"5. Purified nightmares drop STAR SHARDS (stardust, sometimes Dream Light). Fly near to collect them.",
+			"6. Every 10 COMBO fires a STARBURST that cuts one core on every nightmare nearby.",
+			"7. Red circle = a swat is coming. Get out! Nightmares walk toward the Dream Lighthouse; if they reach it you lose Dream Light.",
+			"8. Numbered star-cores must be cut IN ORDER. Iron cores need 2 cuts. Collapse 30/60/90/100: winds · ×1.5 · ×2 · rewrite the dream!"]
 	else:
-		lines = ["1. 在畫面上拖曳會出現搖桿，可以在城市上空往 360° 任意方向飛（鍵盤：WASD／方向鍵）。",
-			"2. 「衝刺」（大按鈕、空白鍵）＝瞬間加速，會自動瞄準搖桿方向附近的弱點。消耗「咖啡」，咖啡會自動回復。",
-			"3. 軌跡變「金色」（速度超過紅線）時穿過發光的弱點就能砍掉它。按住「鉤索」（Shift）勾住巨人繞圈，搖桿往側面推會越轉越快。",
-			"4. 砍光一個巨人的弱點＝解決它。速度越快、連段越高分數越高；離客服中心越遠解決分數越高。",
-			"5. 紅色圓圈＝巨人要拍你了，快離開！被打中扣理智、斷連段。",
-			"6. 巨人從四面八方走向正中央的客服中心，踩到會大扣理智。畫面邊緣的箭頭和右上角小地圖會標出位置。",
-			"7. 有編號的弱點（VIP）要「依順序」砍。鋼鐵弱點要砍 2 下、速度要更快。",
-			"8. 崩壞：30 亂流把你吹偏・60 分數 ×1.5・90 ×2・100 改寫一條物理法則！"]
+		lines = ["1. 在畫面任意處拖曳會出現搖桿，在眠城上空 360° 自由飛行（鍵盤：WASD／方向鍵）。",
+			"2. 「衝刺」（大按鈕、空白鍵）＝瞬間加速，自動瞄準搖桿方向附近的夢核。消耗「星塵」，會自動回復。",
+			"3. 軌跡變「金色」時穿過發光的夢核就能斬斷。每斬一顆都會刷新衝刺並回一點星塵——連續斬下去！",
+			"4. 按住「月光絲」（Shift）勾住巨夢繞圈，搖桿往側面推會越轉越快。",
+			"5. 淨化的巨夢會掉落「星之碎片」（星塵，偶爾有夢光），飛過去就能撿。",
+			"6. 每 10 連段發動「流星爆發」：附近每隻巨夢各被斬掉一顆夢核。",
+			"7. 紅色圓圈＝要被拍了，快離開！巨夢會走向中央的夢燈塔，撞上會扣夢光。",
+			"8. 有編號的星核要「依星序」斬。鐵核要斬 2 下。崩壞 30/60/90/100：亂流・×1.5・×2・改寫夢境！"]
 	var p := UI.panel(Color("231d3a"), 4)
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 6)
@@ -849,7 +866,7 @@ func _explain_glitch() -> void:
 	_modal = Overlays.info(overlay_parent(), "%s %d【%s】" % [Loc.t("glitch"), int(sh.glitch), Loc.tier_name(t)],
 		"\n".join([Loc.tier_desc(0), Loc.tier_desc(1), Loc.tier_desc(2), Loc.tier_desc(3)]), "i_glitch")
 
-# ------------------------------------------------------------------ training (新人訓練)
+# ------------------------------------------------------------------ training (小燈教學)
 
 const TR_STEPS := 9
 var _tr_g := -1     # uid of the current practice giant
@@ -857,15 +874,15 @@ var _tr_g := -1     # uid of the current practice giant
 func _tr_text(i: int) -> Array:
 	## [zh, en, button?]
 	match i:
-		0: return ["客訴膨脹成巨人了！你是會飛的客服專員，在城市上空巡邏。先學怎麼飛。", "Complaints have swollen into GIANTS! You're a flying support agent patrolling above the city. Let's learn to fly.", true]
+		0: return ["我是小燈！惡夢膨脹成了巨夢，正往夢燈塔走。你的星光斗篷能讓你飛——先學怎麼飛。", "I'm Lumi! Nightmares have swollen into giants and they're marching on the Lighthouse. Your starlight cloak lets you fly. First, flying.", true]
 		1: return ["用左手在畫面上「拖曳」會出現搖桿，往任何方向推就能飛。繞一圈試試！（鍵盤：WASD）", "DRAG anywhere on the screen: a joystick appears. Push it in any direction to fly. Try a loop! (Keyboard: WASD)", false]
 		2: return ["很好！按右下的「衝刺」大按鈕＝瞬間加速。（鍵盤：空白鍵）", "Nice! Tap the big DASH button (bottom right) for a burst of speed. (Keyboard: Space)", false]
-		3: return ["巨人身上發光的「客訴單」是弱點。朝它推搖桿再按「衝刺」，會自動瞄準、軌跡變金色穿過去就能砍！", "Glowing TICKETS are weak points. Push toward one and DASH: it auto-aims, and a GOLD trail through it cuts it!", false]
-		4: return ["解決了！巨人會往中央的客服中心走。按住「鉤索」勾住巨人繞圈，搖桿往側面推越轉越快，一圈砍好幾個！", "Resolved! Giants walk to the Center in the middle. HOLD Grapple to hook a giant and orbit it; push the stick sideways to speed up and cut several in one loop!", false]
-		5: return ["小心！地上出現「紅色圓圈」＝巨人要拍你了。立刻飛離圓圈！", "Careful! A RED CIRCLE on the ground means the giant is about to swat. Fly out of it!", false]
-		6: return ["衝刺和鉤索會消耗下方的「咖啡」，會自動回復。速度條的紅線＝砍得動的速度。", "Dash and grapple burn COFFEE (bottom bar); it refills by itself. The red notch on the Speed bar = cutting speed.", true]
-		7: return ["被打中、巨人踩到中心、時間流逝都會讓「現實崩壞」上升。滿 100 就能改寫物理法則！來試一次。", "Hits, stomps and time raise REALITY GLITCH. At 100 you rewrite a law of physics! Try it.", true]
-		8: return ["這就是值班！巨人會從四面八方來，看邊緣箭頭和小地圖。每班有時間限制和「業績目標」，星星越多獎勵越好。出動吧！", "That's a shift! Giants come from every side: watch the edge arrows and minimap. Each shift has a timer and a QUOTA. More stars, better rewards. Let's go!", true]
+		3: return ["巨夢身上發光的星星是「夢核」。朝它推搖桿再按「衝刺」，會自動瞄準，軌跡變金色穿過去就能斬斷！", "The glowing stars on a nightmare are its CORES. Push toward one and DASH: it auto-aims, and a GOLD trail through it cuts it!", false]
+		4: return ["淨化了！斬到夢核會立刻刷新衝刺。接著按住「月光絲」勾住巨夢繞圈，搖桿往側面推越轉越快！", "Purified! Each cut refreshes your dash. Now HOLD Moonthread to hook a nightmare and orbit it; push the stick sideways to spin faster!", false]
+		5: return ["小心！地上出現「紅色圓圈」＝巨夢要拍你了。立刻飛離圓圈！", "Careful! A RED CIRCLE on the ground means a swat is coming. Fly out of it!", false]
+		6: return ["衝刺和月光絲會消耗下方的「星塵」。淨化後掉落的星之碎片可以補充星塵。每 10 連段會發動「流星爆發」！", "Dash and Moonthread burn STARDUST (bottom bar). Star shards dropped by purified nightmares refill it. Every 10 combo fires a STARBURST!", true]
+		7: return ["被打中、巨夢撞上燈塔、時間流逝都會讓「夢境崩壞」上升。滿 100 就能改寫夢境法則！來試一次。", "Hits, Lighthouse impacts and time raise DREAM COLLAPSE. At 100 you rewrite the dream! Try it.", true]
+		8: return ["這就是守夜！巨夢會從雲海四面八方來，看邊緣箭頭和小地圖。每夜有時間限制和目標，星星越多獎勵越好。起飛吧！", "That's a night watch! Nightmares rise from the cloud sea on every side: watch the edge arrows and minimap. Each night has a timer and a goal. More stars, better rewards. Fly!", true]
 	return ["", "", true]
 
 func _tr_target(i: int) -> Array:
@@ -904,7 +921,7 @@ func _tr_show() -> void:
 	var box_y: float = 8.0 + float(Platform.safe["top"]) + 40.0
 	var btn := ""
 	if tx[2]:
-		btn = ("Start!" if Loc.lang == "en" else "出動！") if _tr == 8 else ("Next" if Loc.lang == "en" else "下一步")
+		btn = ("Start!" if Loc.lang == "en" else "起飛！") if _tr == 8 else ("Next" if Loc.lang == "en" else "下一步")
 	_coach.show_step(tx[1] if Loc.lang == "en" else tx[0], tg[0], btn, mini(_tr + 1, TR_STEPS), TR_STEPS, tg[1], box_y)
 
 ## Put a practice giant `dist` ahead of the player (along its facing), kept inside the map.
@@ -973,7 +990,7 @@ func _tr_event(e: Dictionary) -> void:
 				_tr_show()
 		4:
 			if t == "miss":
-				_tr_nudge("Get closer to the giant, then hold Grapple." if Loc.lang == "en" else "再靠近巨人一點，然後按住「鉤索」。")
+				_tr_nudge("Get closer to the nightmare, then hold Moonthread." if Loc.lang == "en" else "再靠近巨夢一點，然後按住「月光絲」。")
 			if t == "resolve":
 				_tr = 5
 				_tr_spawn(2, 400.0, 8.0)
@@ -983,7 +1000,7 @@ func _tr_event(e: Dictionary) -> void:
 				_tr_spawn(3, 420.0, 12.0)
 		5:
 			if t == "swing":
-				_tr_nudge("That's a swat. Keep cutting and stay out of red circles!" if Loc.lang == "en" else "這就是拍擊！繼續砍，記得避開紅圈！")
+				_tr_nudge("That's a swat. Keep cutting and stay out of red circles!" if Loc.lang == "en" else "這就是拍擊！繼續斬，記得避開紅圈！")
 			if t == "resolve" or t == "stomp":
 				sh.attacks_on = false
 				_tr = 6
@@ -996,7 +1013,7 @@ func _tr_event(e: Dictionary) -> void:
 ## Dash / grapple are taught from step 2; reading steps block them.
 func _tr_press_ok() -> bool:
 	if _tr in [0, 1, 6, 7, 8]:
-		_tr_nudge("Read Lil' Print's tip first ↑" if Loc.lang == "en" else "先看小印的說明喔")
+		_tr_nudge("Read Lumi's tip first ↑" if Loc.lang == "en" else "先看小燈的說明喔")
 		return false
 	return true
 

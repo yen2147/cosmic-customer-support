@@ -44,6 +44,14 @@ const GLITCH_STOMP := 10.0
 const GLITCH_AFTER_REWRITE := 20.0
 const CUT_SCORE := 12.0
 const RESOLVE_SCORE := 40.0
+# v0.9 flow mechanics
+const CUT_REFUND := 5.0         # stardust back on every cut (and the dash cooldown resets)
+const SHARD_MAGNET := 150.0     # star shards fly to you inside this radius
+const SHARD_DUST := 7.0
+const SHARD_LIGHT := 2
+const SHARD_LIFE := 9.0
+const BURST_EVERY := 10         # every N combo fires a Starburst…
+const BURST_R := 300.0          # …cutting one core on each nightmare this close
 ## Weak-point layout around a giant: [angle deg, radius × body radius]. A ring, so an orbit on the
 ## grapple sweeps through them; inner and outer spots so reeling in matters.
 const RING := [[-90, 1.05], [-45, 1.5], [0, 1.05], [45, 1.5], [90, 1.05], [135, 1.5], [180, 1.05], [225, 1.5], [-67, 1.9], [113, 1.9]]
@@ -102,6 +110,9 @@ var _dash_p := -1
 
 var giants: Array = []
 var shots: Array = []           # {pos, vel, life}
+var shards: Array = []          # {pos, vel, life, kind: "dust" | "light"}
+var bursts := 0
+var _burst_pending := false
 
 var _uid := 0
 var _acc := 0.0
@@ -456,8 +467,12 @@ func _step(dt: float) -> void:
 			_break_combo("idle")
 	_add_glitch(dt * (2.0 if has("overclock_chip") else 1.0) * (0.0 if kind == "training" else 1.0))
 	_step_player(dt)
+	if _burst_pending:
+		_burst_pending = false
+		_starburst()
 	_step_giants(dt)
 	_step_shots(dt)
+	_step_shards(dt)
 	_step_helpers(dt)
 	if not manual_spawn:
 		_step_spawns(dt)
@@ -610,6 +625,11 @@ func _cut(g: Dictionary, p: Dictionary, s: float, need: float) -> void:
 	combo += 1
 	combo_t = COMBO_WINDOW
 	max_combo = maxi(max_combo, combo)
+	# Flow: every cut refreshes the dash and refunds a little stardust, so cuts chain.
+	dash_cd = 0.0
+	coffee = minf(coffee_max, coffee + CUT_REFUND)
+	if combo % BURST_EVERY == 0:
+		_burst_pending = true
 	var k := clampf(s / need, 1.0, 2.0)
 	var m := CUT_SCORE * k * combo_mult() * glitch_mult() * (1.5 if crit else 1.0)
 	if has("speed_folder"):
@@ -665,7 +685,48 @@ func _resolve(g: Dictionary) -> void:
 	if hook == int(g["uid"]):
 		hook = -1
 	giants.erase(g)
+	_drop_shards(giant_pos(g), 3 if g["vip"] else 2)
 	events.append({"type": "resolve", "uid": int(g["uid"]), "id": g["id"], "x": float(g["x"]), "y": float(g["y"]), "h": float(g["h"]), "score": pts, "pay": got, "combo": combo})
+
+## Starburst: one free cut on every nightmare near you.
+func _starburst() -> void:
+	var hit := 0
+	for g in giants.duplicate():
+		if find(int(g["uid"])) == null or giant_pos(g).distance_to(pos) > BURST_R + body_r(g):
+			continue
+		_auto_cut(g, "burst")
+		hit += 1
+	bursts += 1
+	events.append({"type": "starburst", "at": pos, "n": hit, "combo": combo})
+
+func _drop_shards(at: Vector2, n: int) -> void:
+	for i in n:
+		var a := rng.randf() * TAU
+		var kind := "light" if (i == 0 and rng.randf() < 0.25) else "dust"
+		shards.append({"pos": at + Vector2(cos(a), sin(a)) * 30.0, "vel": Vector2(cos(a), sin(a)) * (120.0 + 100.0 * rng.randf()), "life": SHARD_LIFE, "kind": kind})
+
+func _step_shards(dt: float) -> void:
+	for sd in shards.duplicate():
+		sd["life"] = float(sd["life"]) - dt
+		var sp: Vector2 = sd["pos"]
+		var to := pos - sp
+		var d := to.length()
+		var v: Vector2 = sd["vel"]
+		if d < SHARD_MAGNET:
+			v = v.lerp(to.normalized() * maxf(520.0, speed() + 200.0), clampf(dt * 10.0, 0.0, 1.0))
+		else:
+			v *= exp(-3.0 * dt)
+		sd["vel"] = v
+		sd["pos"] = sp + v * dt
+		if d < PR + 20.0:
+			shards.erase(sd)
+			if sd["kind"] == "light":
+				hp = mini(max_hp, hp + SHARD_LIGHT)
+			else:
+				coffee = minf(coffee_max, coffee + SHARD_DUST)
+			events.append({"type": "shard", "kind": sd["kind"], "at": pos})
+		elif float(sd["life"]) <= 0.0:
+			shards.erase(sd)
 
 func _boss_stage(g: Dictionary) -> void:
 	g["stage"] = int(g["stage"]) + 1

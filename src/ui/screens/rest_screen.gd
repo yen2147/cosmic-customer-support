@@ -1,5 +1,5 @@
 extends "res://src/ui/screens/screen_base.gd"
-## 茶水間: recover Sanity or practise a tool (upgrade).
+## 燈塔小憩: recover Dream Light or tune a piece of gear (upgrade).
 
 func build() -> void:
 	Audio.music("office")
@@ -14,10 +14,10 @@ func build() -> void:
 	chars.add_child(UI.icon("player", 5.0))
 	chars.add_child(UI.icon("xiaoyin", 4.0))
 	vb.add_child(chars)
-	vb.add_child(UI.wrap_label("小印：「喀喀……休息一下吧。茶水間的熱水器是全宇宙唯一準時的東西。」" if not en else "Lil' Print: \"Take a break. The break-room kettle is the only punctual thing in the universe.\"", 19, UI.C_DIM))
+	vb.add_child(UI.wrap_label("小燈：「在燈塔的光底下休息一下吧。這裡是全眠城唯一不會做惡夢的地方。」" if not en else "Lumi: \"Rest a while under the lighthouse's glow. It's the only place in Somnia without nightmares.\"", 19, UI.C_DIM))
 	var r: Dictionary = Game.run.data
 	var heal_amt := int(int(r["max_hp"]) * 0.35)
-	var heal_btn := UI.button(("Rest  (+%d Sanity)" if en else "休息一下（+%d 理智）") % heal_amt, func():
+	var heal_btn := UI.button(("Rest  (+%d Dream Light)" if en else "休息一下（+%d 夢光）") % heal_amt, func():
 		Game.run.heal(heal_amt)
 		Audio.sfx("heal")
 		Game.node_done(), 24, Color("2f6f5a"))

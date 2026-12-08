@@ -15,6 +15,7 @@ const UI = preload("res://src/ui/ui.gd")
 const PixelArt = preload("res://src/art/pixel_art.gd")
 const Loc = preload("res://src/data/loc.gd")
 const Desk = preload("res://src/data/desk.gd")
+const City = preload("res://src/data/city_layout.gd")
 
 signal move_changed(dir: Vector2)
 signal dash_pressed
@@ -28,6 +29,11 @@ const UPK := 0.8               # screen lift per unit of height
 const VIEW_W := 900.0          # map units across the arena (portrait)
 const STICK_R := 70.0
 const CLOUD_Z := 125.0
+const SEA_Z := -420.0           # the cloud sea below the floating island
+const GROUND_PATH := "res://assets/art/somnia_ground.png"
+const WALLS := [Color("7a6fb0"), Color("6a8ac0"), Color("9a7ab0"), Color("5f9a9a"), Color("b08a9e"), Color("8a8ab8")]
+const ROOFS := [Color("d0607a"), Color("4f6fbf"), Color("e09a5a"), Color("5aa88a"), Color("8a5ab8")]
+const TREE_COLS := [[Color("1f4a52"), Color("2f7a6a"), Color("6fd0a0")], [Color("5a2f5a"), Color("b0609a"), Color("ffb3d0")], [Color("2a3a6a"), Color("4a6ab0"), Color("9ec8ff")]]
 
 var sh = null
 var input_enabled := true
@@ -51,8 +57,11 @@ var _shake := 0.0
 var _shake_dir := Vector2.ZERO
 var _shake_off := Vector2.ZERO
 var _kick := 0.0
-var _buildings: Array = []      # {r: Rect2, h, col, seed, center?}
+var _scenery: Array = []        # depth-sorted city: buildings, trees, lamps, the Lighthouse
 var _clouds: Array = []         # {pos, r}
+var _sea: Array = []            # cloud-sea puffs far below the island
+var _stars: Array = []
+var _outline: Array = []        # island edge (for the cliffs)
 # Input.
 var _touch_mode := false
 var _stick_id := -99
@@ -70,30 +79,30 @@ func _ready() -> void:
 func _gen_city() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 2024
-	var cell := 300.0
-	var pal := [Color("4a4170"), Color("3d5a7a"), Color("5a4a6e"), Color("3f4f66"), Color("57476a")]
-	var n := int(2400.0 / cell)
-	for by in n:
-		for bx in n:
-			var c0 := Vector2(bx * cell, by * cell)
-			var cc := c0 + Vector2(cell, cell) * 0.5
-			if cc.distance_to(Vector2(1200, 1200)) < 330.0:
-				continue
-			var k := r.randi_range(1, 3)
-			var x := c0.x + 40.0
-			for i in k:
-				var w := r.randf_range(60, 120)
-				if x + w > c0.x + cell - 40.0:
-					break
-				var d := r.randf_range(70, cell - 90.0)
-				var y := c0.y + 40.0 + r.randf_range(0, cell - 80.0 - d)
-				_buildings.append({"r": Rect2(x, y, w, d), "h": r.randf_range(30, 115), "col": pal[r.randi_range(0, pal.size() - 1)], "seed": r.randi()})
-				x += w + r.randf_range(14, 40)
-	# The Customer Center tower sits in the middle.
-	_buildings.append({"r": Rect2(1200 - 105, 1200 - 105, 210, 210), "h": 150.0, "col": Color("3a6f9a"), "seed": 1, "center": true})
-	_buildings.sort_custom(func(a, b): return Rect2(a["r"]).end.y < Rect2(b["r"]).end.y)
+	_scenery.clear()
+	for b in City.BUILDINGS:
+		var rect := Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
+		_scenery.append({"t": "b", "r": rect, "h": float(b[4]), "kind": String(b[5]), "wall": WALLS[int(b[6]) % WALLS.size()], "roof": ROOFS[int(b[7]) % ROOFS.size()], "seed": int(b[8]), "y": rect.end.y})
+	for t in City.TREES:
+		_scenery.append({"t": "tree", "p": Vector2(float(t[0]), float(t[1])), "s": float(t[2]), "v": int(t[3]), "y": float(t[1]) + 6.0})
+	for l in City.LAMPS:
+		_scenery.append({"t": "lamp", "p": Vector2(float(l[0]), float(l[1])), "y": float(l[1]), "ph": r.randf() * TAU})
+	_scenery.append({"t": "lighthouse", "y": 1200.0 + 125.0})
+	_scenery.sort_custom(func(a, b): return float(a["y"]) < float(b["y"]))
 	for i in 34:
 		_clouds.append({"pos": Vector2(r.randf_range(-200, 2600), r.randf_range(-200, 2600)), "r": r.randf_range(70, 150)})
+	for i in 70:
+		_sea.append({"pos": Vector2(r.randf_range(-1400, 3800), r.randf_range(-1400, 3800)), "r": r.randf_range(160, 380)})
+	for i in 60:
+		_stars.append(Vector2(r.randf(), r.randf()))
+	# Island outline (rounded square), clockwise, for the cliff walls.
+	var cr: float = City.ISLAND_CORNER
+	var W := 2400.0
+	var corners := [[Vector2(W - cr, cr), -PI * 0.5], [Vector2(W - cr, W - cr), 0.0], [Vector2(cr, W - cr), PI * 0.5], [Vector2(cr, cr), PI]]
+	for c in corners:
+		for i in 9:
+			var a: float = float(c[1]) + PI * 0.5 * i / 8.0
+			_outline.append(Vector2(c[0]) + Vector2(cos(a), sin(a)) * cr)
 
 # ---------------------------------------------------------------- projection
 
@@ -145,6 +154,14 @@ func on_cut(at: Vector2, crit: bool, killed: bool) -> void:
 			var a2 := randf() * TAU
 			_sparks.append({"pos": at, "z": FZ, "vel": Vector2(cos(a2), sin(a2)) * randf_range(100, 260), "vz": randf_range(100, 300), "t": 1.2, "col": Color("fdf8ea"), "sz": randf_range(10, 16), "rot": randf() * TAU})
 	punch(12.0 if crit else 7.0, Vector2(d.x, d.y * TILT), 0.08 if crit else 0.045)
+
+func on_starburst(at: Vector2, r: float) -> void:
+	_rings.append({"pos": at, "z": FZ, "t": 0.6, "max": 0.6, "r": r * 1.1, "col": UI.C_GOLD})
+	_rings.append({"pos": at, "z": FZ, "t": 0.45, "max": 0.45, "r": r * 0.7, "col": Color("fff6d6")})
+	for i in 24:
+		var a := TAU * i / 24.0
+		_sparks.append({"pos": at, "z": FZ, "vel": Vector2(cos(a), sin(a)) * randf_range(500, 900), "vz": randf_range(-40, 160), "t": 0.8, "col": UI.C_GOLD if i % 2 else Color("fff6d6"), "sz": randf_range(8, 14), "rot": randf() * TAU})
+	punch(14.0, Vector2.ZERO, 0.1)
 
 func on_miss(at: Vector2) -> void:
 	_misses.append([at, 0.6])
@@ -349,7 +366,8 @@ func _draw() -> void:
 	var f: Font = UI.font()
 	_draw_backdrop()
 	_draw_ground()
-	_draw_buildings(f)
+	_draw_scenery(f)
+	_draw_beam()
 	_draw_clouds()
 	_draw_flight_marks()
 	var order: Array = sh.giants.duplicate()
@@ -367,6 +385,7 @@ func _draw() -> void:
 		draw_circle(q, 15.0 * _dz, Color("f4f1e8"))
 		draw_circle(q + Vector2(-4, -4) * _dz, 5.0 * _dz, Color.WHITE)
 		draw_arc(q, 15.0 * _dz, 0, TAU, 16, UI.C_EDGE, 3.0)
+	_draw_shards()
 	_draw_player()
 	_draw_fx()
 	if highlight_world.x >= 0.0:
@@ -379,26 +398,55 @@ func _draw() -> void:
 	_draw_controls(f)
 
 func _draw_backdrop() -> void:
-	var top_c := Color("120d26")
-	var bot_c := Color("1d1538")
+	# The sea of clouds far below the floating city.
+	var top_c := Color("0f0b24")
+	var bot_c := Color("241a4a")
 	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]), PackedColorArray([top_c, top_c, bot_c, bot_c]))
+	for i in _stars.size():
+		var sp: Vector2 = _stars[i]
+		var q := Vector2(fposmod(sp.x * 1400.0 - cam.x * 0.08, 1400.0) - 100.0, fposmod(sp.y * 1500.0 - cam.y * 0.05, 1500.0) - 100.0)
+		var tw := 0.35 + 0.35 * sin(_t * 2.0 + i)
+		draw_circle(q, 1.6 if i % 4 else 2.4, Color(0.85, 0.85, 1.0, tw))
+	for c in _sea:
+		var cp: Vector2 = c["pos"]
+		var q := proj(cp, SEA_Z)
+		var rr: float = float(c["r"]) * _dz * _s(SEA_Z)
+		if q.x < -rr * 2.0 or q.x > size.x + rr * 2.0 or q.y < -rr or q.y > size.y + rr:
+			continue
+		_ground_ellipse(cp, float(c["r"]), SEA_Z, Color(0.46, 0.4, 0.78, 0.3))
+		_ground_ellipse(cp + Vector2(-0.18, -0.2) * float(c["r"]), float(c["r"]) * 0.7, SEA_Z, Color(0.7, 0.64, 0.96, 0.22))
 
 func _draw_ground() -> void:
 	var W: float = sh.W
-	_poly(PackedVector2Array([proj(Vector2(0, 0), 0), proj(Vector2(W, 0), 0), proj(Vector2(W, W), 0), proj(Vector2(0, W), 0)]), Color("2a2445"))
-	# Roads every 300.
-	var rw := 34.0 * _dz * _s(0.0)
-	var x := 0.0
-	while x <= W:
-		draw_line(proj(Vector2(x, 0), 0), proj(Vector2(x, W), 0), Color("3a3358"), rw)
-		draw_line(proj(Vector2(0, x), 0), proj(Vector2(W, x), 0), Color("3a3358"), rw)
-		x += 300.0
-	# Plaza and the Center's danger ring.
-	_ground_ellipse(sh.CENTER, 300.0, 0.0, Color("332b55"))
+	# Cliff walls under the island edge (the ground quad covers the far ones).
+	var n := _outline.size()
+	for i in n:
+		var a: Vector2 = _outline[i]
+		var b: Vector2 = _outline[(i + 1) % n]
+		var nrm := (b - a).orthogonal().normalized()   # outward for a clockwise outline
+		var lit := clampf(0.55 + 0.45 * nrm.dot(Vector2(-0.7, -0.7)), 0.25, 1.0)
+		var top := Color("6a5a86") * lit
+		top.a = 1.0
+		var bot := Color(0.2, 0.16, 0.36, 0.0)
+		var mid := Color("4a3c66") * lit
+		mid.a = 1.0
+		draw_polygon(PackedVector2Array([proj(a, 0.0), proj(b, 0.0), proj(b, -70.0), proj(a, -70.0)]), PackedColorArray([top, top, mid, mid]))
+		draw_polygon(PackedVector2Array([proj(a, -70.0), proj(b, -70.0), proj(b * 0.98 + Vector2(24, 24), -190.0), proj(a * 0.98 + Vector2(24, 24), -190.0)]), PackedColorArray([mid, mid, bot, bot]))
+	var gt := _ground_tex()
+	if gt != null:
+		draw_polygon(PackedVector2Array([proj(Vector2(0, 0), 0), proj(Vector2(W, 0), 0), proj(Vector2(W, W), 0), proj(Vector2(0, W), 0)]),
+			PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), gt)
+	else:
+		_poly(PackedVector2Array([proj(Vector2(0, 0), 0), proj(Vector2(W, 0), 0), proj(Vector2(W, W), 0), proj(Vector2(0, W), 0)]), Color("2a2445"))
+	# The Lighthouse's ward ring: giants that cross it hit the Lighthouse.
 	var pulse := 0.5 + 0.5 * sin(_t * 3.0)
 	_ring(sh.CENTER, sh.BASE_R + 40.0, 0.0, Color(UI.C_ACCENT, 0.35 + 0.25 * pulse), 3.0)
-	var e := PackedVector2Array([proj(Vector2(0, 0), 0), proj(Vector2(W, 0), 0), proj(Vector2(W, W), 0), proj(Vector2(0, W), 0), proj(Vector2(0, 0), 0)])
-	draw_polyline(e, Color("6a5a9a"), 4.0)
+
+static var _gtex: Texture2D = null
+static func _ground_tex() -> Texture2D:
+	if _gtex == null and ResourceLoader.exists(GROUND_PATH):
+		_gtex = load(GROUND_PATH)
+	return _gtex
 
 func _visible_world(r: Rect2, z: float) -> bool:
 	var a := proj(r.position, z)
@@ -406,44 +454,229 @@ func _visible_world(r: Rect2, z: float) -> bool:
 	var m := 80.0
 	return not (maxf(a.x, b.x) < -m or minf(a.x, b.x) > size.x + m or maxf(a.y, b.y) < -m - 200.0 or minf(a.y, b.y) > size.y + m)
 
-func _draw_buildings(f: Font) -> void:
-	for b in _buildings:
-		var r: Rect2 = b["r"]
-		var h: float = b["h"]
-		if not _visible_world(r, h):
-			continue
-		var col: Color = b["col"]
-		var a0 := proj(r.position, 0)
-		var b0 := proj(Vector2(r.end.x, r.position.y), 0)
-		var c0 := proj(r.end, 0)
-		var d0 := proj(Vector2(r.position.x, r.end.y), 0)
-		var ah := proj(r.position, h)
-		var bh := proj(Vector2(r.end.x, r.position.y), h)
-		var ch := proj(r.end, h)
-		var dh := proj(Vector2(r.position.x, r.end.y), h)
-		var so := Vector2(14, 8) * _dz
-		_poly(PackedVector2Array([d0, c0, c0 + so, d0 + so]), Color(0, 0, 0, 0.25))
-		if (ah.x + ch.x) * 0.5 < _c.x:
-			_poly(PackedVector2Array([b0, c0, ch, bh]), col.darkened(0.45))
-		else:
-			_poly(PackedVector2Array([a0, d0, dh, ah]), col.darkened(0.45))
-		_poly(PackedVector2Array([d0, c0, ch, dh]), col.darkened(0.2))
-		var sd: int = b["seed"]
+func _draw_scenery(f: Font) -> void:
+	for s in _scenery:
+		match String(s["t"]):
+			"b": _draw_building(s)
+			"tree": _draw_tree(s)
+			"lamp": _draw_lamp(s)
+			"lighthouse": _draw_lighthouse(f)
+
+func _shade(col: Color, k: float) -> Color:
+	return Color(col.r * k, col.g * k, col.b * k, col.a)
+
+func _windows(d0: Vector2, c0: Vector2, ch: Vector2, dh: Vector2, cols: int, rows: int, sd: int) -> void:
+	if (c0 - d0).length() < 10.0:
+		return
+	for j in rows:
+		for i in cols:
+			var lit := ((sd >> ((i + j * cols) % 16)) & 3) != 0
+			var u0 := (i + 0.28) / cols
+			var u1 := (i + 0.72) / cols
+			var v0 := (j + 0.25) / rows
+			var v1 := (j + 0.65) / rows
+			var pts := PackedVector2Array([_quad_lerp(dh, ch, c0, d0, u0, v0), _quad_lerp(dh, ch, c0, d0, u1, v0), _quad_lerp(dh, ch, c0, d0, u1, v1), _quad_lerp(dh, ch, c0, d0, u0, v1)])
+			_poly(pts, Color(1.0, 0.84, 0.5, 0.9) if lit else Color(0.12, 0.1, 0.22, 0.75))
+
+func _draw_building(b: Dictionary) -> void:
+	var r: Rect2 = b["r"]
+	var h: float = b["h"]
+	if not _visible_world(r, h + 60.0):
+		return
+	var wall: Color = b["wall"]
+	var roof: Color = b["roof"]
+	var kind: String = b["kind"]
+	var sd: int = b["seed"]
+	if kind == "tower":
+		var c := r.get_center()
+		var rad := r.size.x * 0.5
+		_cyl(c, rad, 0.0, rad * 0.92, h, wall)
 		for j in 3:
 			for i in 4:
 				if ((sd >> (i + j * 4)) & 3) == 0:
 					continue
-				var p0 := _quad_lerp(dh, ch, c0, d0, 0.12 + i * 0.22, 0.18 + j * 0.27)
-				var p1 := _quad_lerp(dh, ch, c0, d0, 0.24 + i * 0.22, 0.32 + j * 0.27)
-				draw_rect(Rect2(Vector2(minf(p0.x, p1.x), minf(p0.y, p1.y)), (p1 - p0).abs()), Color(1.0, 0.82, 0.45, 0.55))
-		_poly(PackedVector2Array([ah, bh, ch, dh]), col.lightened(0.18))
-		if b.has("center"):
-			_poly(PackedVector2Array([ah, bh, ch, dh]), Color("5ea8d8"))
-			var mid := (ah + ch) * 0.5
-			draw_circle(mid, 34.0 * _dz * _s(h), Color("ffd166", 0.25 + 0.15 * sin(_t * 4.0)))
-			var label := "SUPPORT" if Loc.lang == "en" else "客服中心"
-			draw_string(f, mid + Vector2(-80, 8), label, HORIZONTAL_ALIGNMENT_CENTER, 160, int(22 * clampf(_dz, 0.6, 1.2)), Color("1a1424"))
-		draw_polyline(PackedVector2Array([ah, bh, ch, dh, ah]), col.lightened(0.35), 1.5)
+				var a := 0.45 + i * 0.75
+				var z := h * (0.25 + 0.25 * j)
+				var wp := proj(c + Vector2(cos(a), sin(a)) * rad * 0.97, z)
+				draw_rect(Rect2(wp - Vector2(3, 4) * _dz, Vector2(6, 8) * _dz), Color(1.0, 0.84, 0.5, 0.9))
+		_cone(c, rad * 1.12, h, h + rad * 1.5, roof)
+		return
+	var a0 := proj(r.position, 0)
+	var b0 := proj(Vector2(r.end.x, r.position.y), 0)
+	var c0 := proj(r.end, 0)
+	var d0 := proj(Vector2(r.position.x, r.end.y), 0)
+	var ah := proj(r.position, h)
+	var bh := proj(Vector2(r.end.x, r.position.y), h)
+	var ch := proj(r.end, h)
+	var dh := proj(Vector2(r.position.x, r.end.y), h)
+	var right_side := (ah.x + ch.x) * 0.5 < _c.x
+	if right_side:
+		_poly(PackedVector2Array([b0, c0, ch, bh]), _shade(wall, 0.55))
+		_windows(c0, b0, bh, ch, 2, 2, sd >> 3)
+	else:
+		_poly(PackedVector2Array([a0, d0, dh, ah]), _shade(wall, 0.92))
+		_windows(a0, d0, dh, ah, 2, 2, sd >> 5)
+	_poly(PackedVector2Array([d0, c0, ch, dh]), _shade(wall, 0.75))
+	_windows(d0, c0, ch, dh, maxi(2, int(r.size.x / 34.0)), 2 if kind == "house" else 3, sd)
+	# door
+	var dm := _quad_lerp(dh, ch, c0, d0, 0.5, 1.0)
+	var dw := 7.0 * _dz * _s(0.0)
+	draw_rect(Rect2(dm + Vector2(-dw, -dw * 2.4), Vector2(dw * 2.0, dw * 2.4)), Color("2a1f3a"))
+	if kind == "house":
+		var rh := minf(r.size.x, r.size.y) * 0.55
+		if r.size.x >= r.size.y:
+			var my := r.get_center().y
+			var ra := proj(Vector2(r.position.x - 4, my), h + rh)
+			var rb := proj(Vector2(r.end.x + 4, my), h + rh)
+			var ea := proj(Vector2(r.position.x - 4, r.position.y - 4), h)
+			var eb := proj(Vector2(r.end.x + 4, r.position.y - 4), h)
+			var ec := proj(Vector2(r.end.x + 4, r.end.y + 4), h)
+			var ed := proj(Vector2(r.position.x - 4, r.end.y + 4), h)
+			_poly(PackedVector2Array([ea, eb, rb, ra]), _shade(roof, 0.7))
+			if right_side:
+				_poly(PackedVector2Array([bh, ch, proj(Vector2(r.end.x, my), h + rh)]), _shade(wall, 0.5))
+			else:
+				_poly(PackedVector2Array([ah, dh, proj(Vector2(r.position.x, my), h + rh)]), _shade(wall, 0.85))
+			_poly(PackedVector2Array([ra, rb, ec, ed]), _shade(roof, 1.0))
+			draw_line(ra, rb, roof.lightened(0.35), 2.0)
+			for k in 3:
+				var t := (k + 1) / 4.0
+				draw_line(ra.lerp(ed, t), rb.lerp(ec, t), _shade(roof, 0.8), 1.0)
+		else:
+			var mx := r.get_center().x
+			var ra := proj(Vector2(mx, r.position.y - 4), h + rh)
+			var rb := proj(Vector2(mx, r.end.y + 4), h + rh)
+			var ea := proj(Vector2(r.position.x - 4, r.position.y - 4), h)
+			var eb := proj(Vector2(r.end.x + 4, r.position.y - 4), h)
+			var ec := proj(Vector2(r.end.x + 4, r.end.y + 4), h)
+			var ed := proj(Vector2(r.position.x - 4, r.end.y + 4), h)
+			_poly(PackedVector2Array([ea, ra, rb, ed]), _shade(roof, 1.0))
+			_poly(PackedVector2Array([ra, eb, ec, rb]), _shade(roof, 0.65))
+			_poly(PackedVector2Array([dh, ch, proj(Vector2(mx, r.end.y), h + rh)]), _shade(wall, 0.7))
+			draw_line(ra, rb, roof.lightened(0.35), 2.0)
+		# chimney
+		if sd & 1:
+			var cp := Vector2(r.position.x + r.size.x * 0.75, r.position.y + r.size.y * 0.3)
+			_box(Rect2(cp, Vector2(10, 10)), h + rh * 0.4, h + rh * 0.95, Color("5a4a5a"))
+	else:
+		# hall: flat roof with a parapet and a little dome / garden
+		var top := PackedVector2Array([ah, bh, ch, dh])
+		_poly(top, _shade(roof, 0.85))
+		var inset := PackedVector2Array([proj(r.position + Vector2(6, 6), h), proj(Vector2(r.end.x - 6, r.position.y + 6), h), proj(r.end - Vector2(6, 6), h), proj(Vector2(r.position.x + 6, r.end.y - 6), h)])
+		_poly(inset, _shade(roof, 0.65))
+		draw_polyline(PackedVector2Array([ah, bh, ch, dh, ah]), roof.lightened(0.3), 1.5)
+		var cc := r.get_center()
+		if sd & 2:
+			_cyl(cc, minf(r.size.x, r.size.y) * 0.22, h, minf(r.size.x, r.size.y) * 0.22, h + 10.0, Color("d8d0e8"))
+			_dome(cc, minf(r.size.x, r.size.y) * 0.22, h + 10.0, roof.lightened(0.25))
+		else:
+			for k in 4:
+				var tp := cc + Vector2(cos(k * 1.7 + sd), sin(k * 1.7 + sd)) * minf(r.size.x, r.size.y) * 0.25
+				var q := proj(tp, h + 8.0)
+				var rr := 7.0 * _dz * _s(h)
+				draw_circle(q, rr, Color("2f7a5a"))
+				draw_circle(q - Vector2(rr, rr) * 0.3, rr * 0.55, Color("5bd16b"))
+
+func _box(r: Rect2, z0: float, z1: float, col: Color) -> void:
+	var d0 := proj(Vector2(r.position.x, r.end.y), z0)
+	var c0 := proj(r.end, z0)
+	var dh := proj(Vector2(r.position.x, r.end.y), z1)
+	var ch := proj(r.end, z1)
+	_poly(PackedVector2Array([d0, c0, ch, dh]), _shade(col, 0.75))
+	_poly(PackedVector2Array([proj(r.position, z1), proj(Vector2(r.end.x, r.position.y), z1), ch, dh]), col)
+
+## A (tapered) cylinder from z0 to z1, lit from the top-left; draws only the front half.
+func _cyl(c: Vector2, r0: float, z0: float, r1: float, z1: float, col: Color) -> void:
+	var seg := 12
+	for i in seg:
+		var a0 := -0.15 + (PI + 0.3) * i / seg
+		var a1 := -0.15 + (PI + 0.3) * (i + 1) / seg
+		var n0 := Vector2(cos(a0), sin(a0))
+		var n1 := Vector2(cos(a1), sin(a1))
+		var lit := 0.5 + 0.5 * maxf(0.0, ((n0 + n1) * 0.5).normalized().dot(Vector2(-0.8, 0.6)))
+		_poly(PackedVector2Array([proj(c + n0 * r0, z0), proj(c + n1 * r0, z0), proj(c + n1 * r1, z1), proj(c + n0 * r1, z1)]), _shade(col, lit))
+	_ground_ellipse(c, r1, z1, col.lightened(0.12))
+
+func _cone(c: Vector2, r: float, z0: float, z1: float, col: Color) -> void:
+	var tip := proj(c, z1)
+	var seg := 12
+	_ground_ellipse(c, r, z0, _shade(col, 0.5))
+	for i in seg:
+		var a0 := -0.15 + (PI + 0.3) * i / seg
+		var a1 := -0.15 + (PI + 0.3) * (i + 1) / seg
+		var n := Vector2(cos((a0 + a1) * 0.5), sin((a0 + a1) * 0.5))
+		var lit := 0.55 + 0.45 * maxf(0.0, n.dot(Vector2(-0.8, 0.6)))
+		_poly(PackedVector2Array([proj(c + Vector2(cos(a0), sin(a0)) * r, z0), proj(c + Vector2(cos(a1), sin(a1)) * r, z0), tip]), _shade(col, lit))
+
+func _dome(c: Vector2, r: float, z0: float, col: Color) -> void:
+	for k in 4:
+		var t0 := k / 4.0
+		var t1 := (k + 1) / 4.0
+		_cyl(c, r * cos(t0 * PI * 0.5), z0 + r * sin(t0 * PI * 0.5), r * cos(t1 * PI * 0.5), z0 + r * sin(t1 * PI * 0.5), col)
+
+func _draw_tree(t: Dictionary) -> void:
+	var p: Vector2 = t["p"]
+	var s: float = t["s"]
+	var q := proj(p, 0.0)
+	if q.x < -60 or q.x > size.x + 60 or q.y < -120 or q.y > size.y + 60:
+		return
+	var sway := sin(_t * 1.3 + p.x * 0.01) * 2.0
+	draw_line(q, proj(p, 26.0 * s), Color("5a3f3a"), 5.0 * _dz * _s(0.0))
+	var cols: Array = TREE_COLS[int(t["v"]) % TREE_COLS.size()]
+	for k in 3:
+		var z := (26.0 + 14.0 * k) * s
+		var rr := (24.0 - 6.0 * k) * s * _dz * _s(z)
+		var c := proj(p + Vector2(sway * k, 0), z)
+		draw_circle(c + Vector2(rr * 0.15, rr * 0.2), rr, cols[0])
+		draw_circle(c - Vector2(rr * 0.12, rr * 0.12), rr * 0.82, cols[1])
+		draw_circle(c - Vector2(rr * 0.35, rr * 0.4), rr * 0.36, cols[2])
+
+func _draw_lamp(l: Dictionary) -> void:
+	var p: Vector2 = l["p"]
+	var q := proj(p, 0.0)
+	if q.x < -40 or q.x > size.x + 40 or q.y < -100 or q.y > size.y + 40:
+		return
+	var top := proj(p, 44.0)
+	draw_line(q, top, Color("3a3150"), 3.0 * _dz)
+	var gl := 0.7 + 0.3 * sin(_t * 2.0 + float(l["ph"]))
+	draw_circle(top, 14.0 * _dz * _s(44.0), Color(1.0, 0.85, 0.5, 0.18 * gl))
+	draw_circle(top, 5.0 * _dz * _s(44.0), Color(1.0, 0.9, 0.6, 0.95))
+
+func _draw_lighthouse(f: Font) -> void:
+	var c: Vector2 = sh.CENTER
+	if not _visible_world(Rect2(c - Vector2(140, 140), Vector2(280, 280)), 200.0):
+		return
+	_cyl(c, 128.0, 0.0, 122.0, 22.0, Color("8a82b0"))                        # stone platform
+	_ground_ellipse(c, 122.0, 22.0, Color("6e6698"))
+	_ring(c, 100.0, 22.0, Color("c4a05c"), 2.0)
+	var bands := 5
+	for i in bands:
+		var z0 := 22.0 + 128.0 * i / bands
+		var z1 := 22.0 + 128.0 * (i + 1) / bands
+		var r0 := lerpf(70.0, 48.0, float(i) / bands)
+		var r1 := lerpf(70.0, 48.0, float(i + 1) / bands)
+		_cyl(c, r0, z0, r1, z1, Color("f1ecf8") if i % 2 == 0 else Color("6a7fd0"))
+	_cyl(c, 62.0, 150.0, 62.0, 156.0, Color("3a3260"))                       # gallery
+	_ring(c, 62.0, 162.0, Color("c4a05c"), 2.0)
+	var glow := 0.75 + 0.25 * sin(_t * 3.0)
+	_cyl(c, 40.0, 156.0, 40.0, 182.0, Color(1.0, 0.86 * glow + 0.1, 0.45, 1.0))  # lantern room
+	draw_circle(proj(c, 170.0), 70.0 * _dz * _s(170.0), Color(1.0, 0.85, 0.45, 0.16 * glow))
+	_cone(c, 46.0, 182.0, 206.0, Color("2a3f8a"))
+	var tip := proj(c, 206.0)
+	draw_circle(tip, 5.0 * _dz, Color("ffd166"))
+
+## Two sweeping beams from the Lighthouse lantern (drawn above the city, below the flier).
+func _draw_beam() -> void:
+	var c: Vector2 = sh.CENTER
+	var a := _t * 0.55
+	for k in 2:
+		var d := Vector2(cos(a + PI * k), sin(a + PI * k))
+		var n := d.orthogonal()
+		var o := proj(c, 170.0)
+		var far := c + d * 1100.0
+		var p1 := proj(far + n * 170.0, 170.0)
+		var p2 := proj(far - n * 170.0, 170.0)
+		draw_polygon(PackedVector2Array([o, p1, p2]), PackedColorArray([Color(1.0, 0.9, 0.6, 0.22), Color(1.0, 0.9, 0.6, 0.0), Color(1.0, 0.9, 0.6, 0.0)]))
 
 func _draw_clouds() -> void:
 	for c in _clouds:
@@ -452,10 +685,11 @@ func _draw_clouds() -> void:
 		var q := proj(cp, CLOUD_Z)
 		if q.x < -300 or q.x > size.x + 300 or q.y < -300 or q.y > size.y + 300:
 			continue
-		_ground_ellipse(cp + Vector2(40, 30), r * 0.9, 0.0, Color(0, 0, 0, 0.12))
-		for k in 3:
-			var off := Vector2(cos(k * 2.1 + r), sin(k * 2.1 + r)) * r * 0.45
-			_ground_ellipse(cp + off, r * (0.7 - k * 0.1), CLOUD_Z, Color(0.85, 0.82, 1.0, 0.16))
+		_ground_ellipse(cp + Vector2(40, 30), r * 0.9, 0.0, Color(0, 0, 0, 0.1))
+		for k in 4:
+			var off := Vector2(cos(k * 1.7 + r), sin(k * 1.7 + r)) * r * 0.42
+			_ground_ellipse(cp + off, r * (0.62 - k * 0.07), CLOUD_Z, Color(0.78, 0.74, 0.98, 0.11))
+		_ground_ellipse(cp + Vector2(-0.2, -0.25) * r, r * 0.38, CLOUD_Z + 6.0, Color(1, 1, 1, 0.08))
 
 func _draw_flight_marks() -> void:
 	if sh.hook < 0:
@@ -507,6 +741,12 @@ func _draw_giant(f: Font, g: Dictionary) -> void:
 	var head := proj(gp, h * (1.0 - 0.06 * sq) + bob)
 	var wb := w * _dz * _s(0.0) * (1.0 + 0.08 * sq)
 	var wt := w * _dz * _s(h) * (1.0 + 0.08 * sq)
+	# Depth: a dark silhouette offset behind the sprite reads as body thickness.
+	var sil := PixelArt.tex(String(info["sprite"]), "flash")
+	var dep := Vector2(7.0, 4.0) * _dz
+	var dcol := Color(0.08, 0.05, 0.18, 0.85 if g["id"] != "yesterday" else 0.35)
+	_tex_quad(sil, head + dep, feet + dep * 0.4, wt, wb, dcol)
+	_tex_quad(sil, head + dep * 0.5, feet + dep * 0.2, wt, wb, Color(0.22, 0.16, 0.4, dcol.a))
 	_tex_quad(tex, head, feet, wt, wb, col)
 	if tele > 0.0:
 		var zc: Vector2 = gp + Vector2(g["zone"])
@@ -550,14 +790,21 @@ func _draw_points(f: Font, g: Dictionary) -> void:
 		if active:
 			draw_circle(wp, wr + (sh.HIT_PAD + 4.0 * pulse) * _dz, Color(ring, 0.16))
 			draw_arc(wp, wr + sh.HIT_PAD * _dz, 0, TAU, 32, Color(ring, 0.35 + 0.25 * pulse), 2.0)
+		# A dream core: a glowing star orb (iron cores are a faceted grey-blue gem).
 		draw_circle(wp + Vector2(3, 4) * _dz, wr, Color(0, 0, 0, 0.35))
-		draw_circle(wp, wr, Color("fdf8ea") if active else Color("7a7468"))
-		draw_circle(wp + Vector2(2, 3) * _dz, wr * 0.8, Color("e8dcc0") if active else Color("6a6458"))
-		var it := PixelArt.tex(String(p["icon"]))
-		var isz := it.get_size()
-		var s: float = (wr * 1.3) / maxf(isz.x, isz.y)
-		draw_texture_rect(it, Rect2(wp - isz * s * 0.5, isz * s), false, Color(1, 1, 1, 1.0 if active else 0.45))
-		draw_circle(wp + Vector2(-wr * 0.4, -wr * 0.45), wr * 0.18, Color(1, 1, 1, 0.7))
+		var core_a := Color("2a2056") if active else Color("3a3448")
+		draw_circle(wp, wr, core_a)
+		draw_circle(wp, wr * 0.86, Color(ring, 0.28 + 0.2 * pulse) if active else Color(0.4, 0.38, 0.45, 0.4))
+		var spin := _t * 1.6 + float(p["ox"]) * 0.05
+		var sr := wr * (0.78 + 0.08 * pulse)
+		if p["armored"]:
+			_poly(_star_pts(wp, sr, sr * 0.78, 6, spin), Color("c8d8f0") if active else Color("6a7488"))
+			_poly(_star_pts(wp - Vector2(2, 2) * _dz, sr * 0.55, sr * 0.42, 6, spin), Color("eef4ff") if active else Color("7a8498"))
+		else:
+			_poly(_star_pts(wp + Vector2(1.5, 2) * _dz, sr, sr * 0.45, 5, spin), Color("c07a1e") if active else Color("5a5248"))
+			_poly(_star_pts(wp, sr, sr * 0.45, 5, spin), Color("ffd166") if active else Color("8a8070"))
+			_poly(_star_pts(wp - Vector2(1.5, 2) * _dz, sr * 0.5, sr * 0.24, 5, spin), Color("fff6d6") if active else Color("9a9080"))
+		draw_circle(wp + Vector2(-wr * 0.42, -wr * 0.48), wr * 0.16, Color(1, 1, 1, 0.75))
 		draw_arc(wp, wr, 0, TAU, 24, ring, 5.0 if active else 3.0)
 		if p["armored"]:
 			for i in int(p["hp"]):
@@ -572,6 +819,14 @@ func _draw_points(f: Font, g: Dictionary) -> void:
 			for q in 4:
 				var a := q * PI * 0.5 + _t * 2.0
 				draw_arc(wp, rr, a, a + 0.9, 8, Color(1, 1, 1, 0.9), 3.0)
+
+func _star_pts(c: Vector2, r1: float, r2: float, n: int, rot: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n * 2:
+		var r := r1 if i % 2 == 0 else r2
+		var a := rot - PI * 0.5 + i * PI / n
+		pts.append(c + Vector2(cos(a), sin(a)) * r)
+	return pts
 
 func _dash_target() -> Dictionary:
 	if not sh.can_dash() or sh.speed() > sh.fly_speed() * 1.05:
@@ -616,6 +871,23 @@ func _draw_player() -> void:
 	draw_line(Vector2(0, -ph * 0.25), Vector2(0, -ph * 0.25) + Vector2(back.x, back.y * TILT) * 26.0 * _dz, Color("5ee3ff"), 5.0 * _dz)
 	draw_texture_rect(tex, Rect2(-pw * 0.5, -ph * 0.62, pw, ph), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_shards() -> void:
+	for sd in sh.shards:
+		var sp: Vector2 = sd["pos"]
+		var life := float(sd["life"])
+		if life < 2.0 and fmod(_t, 0.25) < 0.1:
+			continue
+		var bob := sin(_t * 5.0 + sp.x) * 8.0
+		_ground_ellipse(sp, 10.0, 0.0, Color(0, 0, 0, 0.3))
+		var q := proj(sp, FZ - 30.0 + bob)
+		var light: bool = sd["kind"] == "light"
+		var c1 := Color("5bd16b") if light else Color("ffd166")
+		var c2 := Color("d8ffe0") if light else Color("fff6d6")
+		var r := 13.0 * _dz
+		draw_circle(q, r * 1.9, Color(c1, 0.22))
+		_poly(_star_pts(q, r, r * 0.45, 4 if light else 5, _t * 3.0), c1)
+		_poly(_star_pts(q - Vector2(1, 1) * _dz, r * 0.5, r * 0.22, 4 if light else 5, _t * 3.0), c2)
 
 func _draw_fx() -> void:
 	for rg in _rings:
@@ -749,7 +1021,7 @@ func _draw_controls(f: Font) -> void:
 	var gcol := UI.C_GOLD if sh.hook >= 0 else (Color("2a7aa8", 0.9) if reach else Color("3a3a50", 0.7))
 	draw_circle(gc, grapple_radius(), gcol)
 	draw_arc(gc, grapple_radius() + 3.0, 0, TAU, 32, UI.C_EDGE, 2.0)
-	draw_string(f, gc + Vector2(-60, 8), "GRAB" if en else "鉤索", HORIZONTAL_ALIGNMENT_CENTER, 120, 22, Color(1, 1, 1, 0.95 if reach or sh.hook >= 0 else 0.45))
+	draw_string(f, gc + Vector2(-60, 8), "THREAD" if en else "月光絲", HORIZONTAL_ALIGNMENT_CENTER, 120, 22, Color(1, 1, 1, 0.95 if reach or sh.hook >= 0 else 0.45))
 
 ## draw_colored_polygon that skips degenerate shapes (edge-on faces, zero-length slashes),
 ## which would otherwise log "triangulation failed".

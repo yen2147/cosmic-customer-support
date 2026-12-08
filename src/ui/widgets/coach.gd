@@ -49,7 +49,7 @@ func show_step(text: String, target: Vector2, button: String, step_no: int, step
 	vb.add_theme_constant_override("separation", 8)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(vb)
-	var head := UI.label(("Lil' Print's tip %d/%d" % [step_no, steps]) if Loc.lang == "en" else ("小印教學 %d/%d" % [step_no, steps]), 15, UI.C_GOLD)
+	var head := UI.label(("Lumi's tip %d/%d" % [step_no, steps]) if Loc.lang == "en" else ("小燈教學 %d/%d" % [step_no, steps]), 15, UI.C_GOLD)
 	vb.add_child(head)
 	vb.add_child(UI.wrap_label(text, 20, UI.C_TEXT))
 	var row := HBoxContainer.new()

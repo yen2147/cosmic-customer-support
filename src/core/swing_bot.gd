@@ -91,6 +91,12 @@ func decide(sh) -> void:
 		return
 	if _orbit_t > 0.0:
 		return
+	if sh.coffee < sh.coffee_max * 0.5 and rng.randf() < skill:
+		for sd in sh.shards:
+			var to_s: Vector2 = Vector2(sd["pos"]) - sh.pos
+			if to_s.length() < 320.0:
+				sh.set_move(_jitter(to_s.normalized()))
+				return
 	var g = _target_giant(sh)
 	if g == null:
 		# Nothing to do: drift back toward the Center and rest.

@@ -1,5 +1,5 @@
 extends "res://src/ui/screens/screen_base.gd"
-## 福利社: buy perks and tool upgrades with Pay, or refill Sanity.
+## 墨墨的夜市攤: buy trinkets and gear upgrades with Moon Coins, or recover Dream Light.
 
 func build() -> void:
 	Audio.music("office")
@@ -14,7 +14,7 @@ func build() -> void:
 	var hv := VBoxContainer.new()
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hv.add_child(UI.label(Loc.t("shop"), 30, UI.C_GOLD))
-	hv.add_child(UI.wrap_label("「歡迎光臨。本福利社接受薪資、靈魂與加班時數。目前僅限薪資。」" if not en else "\"Welcome. We accept pay, souls and overtime hours. Pay only, currently.\"", 17, UI.C_DIM))
+	hv.add_child(UI.wrap_label("墨墨：「喵。歡迎光臨。本攤收月幣、美夢和做到一半的願望。今晚只收月幣。」" if not en else "Momo: \"Meow. Welcome. I take moon coins, sweet dreams and half-made wishes. Coins only tonight.\"", 17, UI.C_DIM))
 	head.add_child(hv)
 	vb.add_child(head)
 	var scroll := ScrollContainer.new()
@@ -32,7 +32,7 @@ func build() -> void:
 		if int(Game.run.data["tools"].get(item["id"], 1)) >= 3:
 			item["sold"] = true
 		_add_item(inner, {"type": "tool", "id": item["id"]}, item, gold)
-	var heal_txt := ("Coffee refill (+15 Sanity)  $%d" if en else "咖啡續杯（+15 理智）  $%d") % int(stock["heal_cost"])
+	var heal_txt := ("Warm milk (+15 Dream Light)  $%d" if en else "熱牛奶（+15 夢光）  $%d") % int(stock["heal_cost"])
 	var hl := UI.button(heal_txt, func(): _heal(stock), 20)
 	hl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	hl.custom_minimum_size = Vector2(0, 60)

@@ -71,7 +71,7 @@ func build() -> void:
 	else:
 		if not _gained.is_empty():
 			for pid in _gained.get("perks", []):
-				opts.add_child(UI.label(("+ Perk: %s" if Loc.lang == "en" else "獲得辦公小物：%s") % Loc.pick(Desk.PERKS[pid], "name"), 18, UI.C_GOOD))
+				opts.add_child(UI.label(("+ Trinket: %s" if Loc.lang == "en" else "獲得夢之信物：%s") % Loc.pick(Desk.PERKS[pid], "name"), 18, UI.C_GOOD))
 			for tid in _gained.get("tools", []):
 				opts.add_child(UI.label(("+ Gear upgrade: %s" if Loc.lang == "en" else "裝備升級：%s") % Loc.pick(Desk.TOOLS[tid], "name"), 18, UI.C_GOOD))
 		var cont := UI.button(Loc.t("proceed"), _continue, 24, Color("2f6f5a"))
@@ -82,7 +82,7 @@ func _cond_reason(cond: Dictionary) -> String:
 	if cond.has("gold"):
 		return ("(need $%d)" if Loc.lang == "en" else "（需要 $%d）") % int(cond["gold"])
 	if cond.has("track"):
-		return "(Gentle Soother only)" if Loc.lang == "en" else "（限溫柔安撫專長）"
+		return "(Lullaby Singer only)" if Loc.lang == "en" else "（限搖籃歌者流派）"
 	if cond.has("clues"):
 		return "(??? )" if Loc.lang == "en" else "（？？？）"
 	return ""
@@ -110,7 +110,7 @@ func _continue() -> void:
 	var p: String = _pending.pop_front()
 	match p:
 		"upgrade_choice":
-			tool_picker("Upgrade which tool?" if Loc.lang == "en" else "要升級哪個工具？", func(tid: String):
+			tool_picker("Upgrade which gear?" if Loc.lang == "en" else "要升級哪件裝備？", func(tid: String):
 				if tid != "":
 					Game.run.upgrade_tool(tid)
 					Audio.sfx("buff")

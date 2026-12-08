@@ -16,7 +16,7 @@ func build() -> void:
 	var vb := content_root(8)
 	vb.add_child(top_bar())
 	var title_row := HBoxContainer.new()
-	var title := UI.label(Loc.t("map_title") + "  ·  " + ("Department 1" if Loc.lang == "en" else "第一部門"), 24, UI.C_ACCENT)
+	var title := UI.label(Loc.t("map_title") + "  ·  " + ("Chapter 1: The Cracked Light" if Loc.lang == "en" else "第一章：裂光之夜"), 24, UI.C_ACCENT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	vb.add_child(title_row)
@@ -31,8 +31,8 @@ func build() -> void:
 	gv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rows_total: int = r["map"]["rows"]
 	var en := Loc.lang == "en"
-	gv.add_child(UI.wrap_label("GOAL: reach the top and beat the boss (floor %d / %d)" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1] if en else "目標：爬到最上面，打倒魔王（第 %d / %d 層）" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1], 18, UI.C_GOLD))
-	gv.add_child(UI.wrap_label("Tap a glowing icon to move. Red X = giant raid, ? = random event, cup = rest." if en else "點「發光」的圖示前進。紅叉＝巨人來襲　？＝事件　茶杯＝休息", 16, UI.C_TEXT))
+	gv.add_child(UI.wrap_label("GOAL: hold every night until dawn and beat the boss (night %d / %d)" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1] if en else "目標：撐到天亮，打倒永夜之王（第 %d / %d 夜）" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1], 18, UI.C_GOLD))
+	gv.add_child(UI.wrap_label("Tap a glowing icon to move. Red X = nightmare raid, ? = dream encounter, cup = rest." if en else "點「發光」的圖示前進。紅叉＝巨夢來襲　？＝夢中奇遇　茶杯＝休息", 16, UI.C_TEXT))
 	ghb.add_child(gv)
 	vb.add_child(goal)
 
@@ -70,7 +70,7 @@ func build() -> void:
 		legend_box.add_child(hb)
 	if Platform.landscape:
 		legend_box.add_child(UI.spacer(12))
-		legend_box.add_child(UI.wrap_label(("Case 000000 clues found: %d" % int(Game.meta["clues"])) if Loc.lang == "en" else ("案件 000000 線索：%d" % int(Game.meta["clues"])), 16, UI.C_GLITCH))
+		legend_box.add_child(UI.wrap_label(("Dream Zero clues found: %d" % int(Game.meta["clues"])) if Loc.lang == "en" else ("第零號夢線索：%d" % int(Game.meta["clues"])), 16, UI.C_GLITCH))
 		legend_box.add_child(UI.wrap_label("Seed %d" % int(r["seed"]), 14, Color("5a5478")))
 	body.add_child(legend_box)
 

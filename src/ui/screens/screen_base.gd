@@ -56,7 +56,7 @@ func top_bar(extra_hp: int = -1) -> PanelContainer:
 		var hp := int(r["hp"]) if extra_hp < 0 else extra_hp
 		var narrow := not Platform.landscape
 		hb.add_theme_constant_override("separation", 8 if narrow else 12)
-		hb.add_child(UI.label(("Sanity %d/%d" if en else "理智 %d/%d") % [hp, int(r["max_hp"])], 18 if narrow else 20, UI.C_HP))
+		hb.add_child(UI.label(("Light %d/%d" if en else "夢光 %d/%d") % [hp, int(r["max_hp"])], 18 if narrow else 20, UI.C_HP))
 		hb.add_child(UI.label("$%d" % int(r["gold"]), 18 if narrow else 20, UI.C_GOLD))
 		hb.add_child(UI.label(("F%d" if narrow else Loc.t("floor") + " %d") % int(r["floor"]), 17 if narrow else 18, UI.C_DIM))
 		var relic_row := HBoxContainer.new()
@@ -143,7 +143,7 @@ func choice_button(c: Dictionary, on_pick: Callable, price: int = -1) -> Button:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.alignment = BoxContainer.ALIGNMENT_CENTER
 	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var head := title + (("  ★ fits your specialty" if en else "  ★ 符合專長") if fits else "")
+	var head := title + (("  ★ fits your path" if en else "  ★ 符合流派") if fits else "")
 	tv.add_child(UI.label(head, 20, UI.C_GOLD if fits else (UI.C_GOOD if c["type"] == "tool" else UI.C_ACCENT)))
 	var d := UI.wrap_label(desc, 16)
 	d.mouse_filter = Control.MOUSE_FILTER_IGNORE

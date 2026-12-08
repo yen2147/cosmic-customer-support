@@ -20,7 +20,7 @@ func build() -> void:
 	inner.add_theme_constant_override("separation", 12)
 	scroll.add_child(inner)
 	var stars := int(rw.get("stars", 0))
-	var title := UI.label("Shift report" if en else "值班報告", 40, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := UI.label("Night report" if en else "守夜報告", 40, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	title.add_theme_constant_override("outline_size", 10)
 	inner.add_child(title)
@@ -31,7 +31,7 @@ func build() -> void:
 	inner.add_child(star_row)
 	inner.add_child(UI.label("+%d %s" % [int(rw.get("gold", 0)), Loc.t("gold")], 24, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	if int(rw.get("healed", 0)) > 0:
-		inner.add_child(UI.label(("Lanyard: +%d Sanity" if en else "識別證：回復 %d 理智") % int(rw["healed"]), 18, UI.C_GOOD, HORIZONTAL_ALIGNMENT_CENTER))
+		inner.add_child(UI.label(("Warden's Badge: +%d Dream Light" if en else "守夢人徽章：回復 %d 夢光") % int(rw["healed"]), 18, UI.C_GOOD, HORIZONTAL_ALIGNMENT_CENTER))
 	if not Game.mission_news.is_empty():
 		var Daily = load("res://src/data/daily.gd")
 		var d: Dictionary = Daily.ensure(Game.meta)
@@ -43,7 +43,7 @@ func build() -> void:
 	if params.get("boss", false):
 		choices = []
 	if not choices.is_empty():
-		var hint := "Pick 1: a new perk or a gear upgrade" if en else "選 1 個：新的辦公小物，或升級裝備"
+		var hint := "Pick 1: a new trinket or a gear upgrade" if en else "選 1 個：新的夢之信物，或升級裝備"
 		if stars >= 3:
 			hint += "  (3★: better odds!)" if en else "（三星：稀有機率提升！）"
 		var hl := UI.wrap_label(hint, 20, UI.C_TEXT)

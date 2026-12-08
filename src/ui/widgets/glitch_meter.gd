@@ -92,15 +92,15 @@ func _draw() -> void:
 	var nxt := ""
 	var en := Loc.lang == "en"
 	if target < 30:
-		nxt = "Hits, stomps & time raise it · at 30: turbulence" if en else "被打中、中心被踩、時間會讓它上升 · 到 30：亂流"
+		nxt = "Hits, Lighthouse impacts & time raise it · at 30: dream winds" if en else "被打中、燈塔被撞、時間會讓它上升 · 到 30：夢之亂流"
 	elif target < 60:
-		nxt = "At 60: score ×1.5 (giants walk faster)" if en else "到 60：分數 ×1.5（巨人走更快）"
+		nxt = "At 60: starlight ×1.5 (giants walk faster)" if en else "到 60：星光 ×1.5（巨夢走更快）"
 	elif target < 90:
-		nxt = "Score ×1.5 · at 90: ×2 · at 100: REWRITE" if en else "分數 ×1.5 中 · 到 90：×2 · 滿 100：改寫規則"
+		nxt = "Starlight ×1.5 · at 90: ×2 · at 100: REWRITE" if en else "星光 ×1.5 中 · 到 90：×2 · 滿 100：改寫夢境"
 	elif rewrites < max_rewrites:
-		nxt = "Score ×2 · hit 100 to rewrite a law of physics!" if en else "分數 ×2 · 滿 100 就能改寫物理法則！"
+		nxt = "Starlight ×2 · hit 100 to rewrite a law of the dream!" if en else "星光 ×2 · 滿 100 就能改寫夢境法則！"
 	else:
-		nxt = "No rewrites left this shift · score ×2" if en else "本班改寫已用完 · 分數 ×2 中"
+		nxt = "No rewrites left tonight · starlight ×2" if en else "今夜改寫已用完 · 星光 ×2 中"
 	draw_string(f, Vector2(10, 66), nxt, HORIZONTAL_ALIGNMENT_LEFT, w - 20, 14, UI.C_DIM)
 	_draw_marker(bar)
 

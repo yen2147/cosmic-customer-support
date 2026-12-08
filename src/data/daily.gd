@@ -3,23 +3,23 @@ extends RefCounted
 ## so they are deterministic per calendar date and easy to test.
 
 const MISSIONS := {
-	"served": {"name": "服務 %d 位客戶", "name_en": "Serve %d customers", "goal": 40, "xp": 40, "stat": "served"},
+	"served": {"name": "淨化 %d 隻巨夢", "name_en": "Purify %d giants", "goal": 40, "xp": 40, "stat": "served"},
 	"stars": {"name": "累積 %d 顆星", "name_en": "Earn %d stars", "goal": 8, "xp": 50, "stat": "stars"},
 	"three_star": {"name": "拿到 %d 次三星", "name_en": "Get 3 stars %d times", "goal": 2, "xp": 50, "stat": "three_stars"},
-	"rewrites": {"name": "改寫現實 %d 次", "name_en": "Rewrite reality %d times", "goal": 2, "xp": 50, "stat": "rewrites"},
-	"combo": {"name": "連段達到 %d", "name_en": "Reach a %d combo", "goal": 15, "xp": 50, "stat": "max_combo", "max": true},
-	"big_serve": {"name": "單一客戶拿到 %d 分", "name_en": "Score %d on one customer", "goal": 300, "xp": 50, "stat": "best_customer", "max": true},
-	"elite": {"name": "完成 %d 場 VIP 班", "name_en": "Clear %d VIP shift", "goal": 1, "xp": 60, "stat": "elites"},
-	"score": {"name": "累積 %d 業績分", "name_en": "Earn %d total score", "goal": 10000, "xp": 40, "stat": "score"},
-	"floor": {"name": "單次值班抵達第 %d 層", "name_en": "Reach floor %d in one run", "goal": 8, "xp": 60, "stat": "floor", "max": true},
+	"rewrites": {"name": "改寫夢境 %d 次", "name_en": "Rewrite the dream %d times", "goal": 2, "xp": 50, "stat": "rewrites"},
+	"combo": {"name": "連斬達到 %d", "name_en": "Reach a %d combo", "goal": 15, "xp": 50, "stat": "max_combo", "max": true},
+	"big_serve": {"name": "單一巨夢拿到 %d 星光", "name_en": "Score %d on one giant", "goal": 300, "xp": 50, "stat": "best_customer", "max": true},
+	"elite": {"name": "完成 %d 場星座巨獸", "name_en": "Clear %d constellation night", "goal": 1, "xp": 60, "stat": "elites"},
+	"score": {"name": "累積 %d 星光", "name_en": "Earn %d total starlight", "goal": 10000, "xp": 40, "stat": "score"},
+	"floor": {"name": "單次守夜撐到第 %d 夜", "name_en": "Reach night %d in one run", "goal": 8, "xp": 60, "stat": "floor", "max": true},
 }
 
 ## Daily-challenge rule twists: one per day.
 const TWISTS := {
-	"glitchy": {"name": "現實不穩", "name_en": "Unstable Reality", "desc": "開局帶著故障水晶（每班崩壞從 40 開始）。", "desc_en": "Start with the Glitch Crystal.", "perk": "glitch_crystal"},
-	"rich": {"name": "年終發放日", "name_en": "Bonus Day", "desc": "開局多 150 薪資，商店盡情買。", "desc_en": "Start with +150 Pay.", "gold": 150},
-	"drink": {"name": "通宵加班", "name_en": "All-Nighter", "desc": "開局帶著提神飲料（冷卻 -40%，每班 -4 理智）。", "desc_en": "Start with the Energy Drink.", "perk": "energy_drink"},
-	"combo": {"name": "連段日", "name_en": "Combo Day", "desc": "開局帶著連段徽章（連段倍率成長更快）。", "desc_en": "Start with the Combo Badge.", "perk": "combo_badge"},
+	"glitchy": {"name": "清醒之夜", "name_en": "Lucid Night", "desc": "開局帶著清醒水晶（每夜崩壞從 40 開始）。", "desc_en": "Start with the Lucid Crystal.", "perk": "glitch_crystal"},
+	"rich": {"name": "月光雨", "name_en": "Moon Rain", "desc": "開局多 150 月幣，夜市盡情買。", "desc_en": "Start with +150 Moon Coins.", "gold": 150},
+	"drink": {"name": "不眠夜", "name_en": "Sleepless Night", "desc": "開局帶著熬夜星茶（星塵消耗更少，每夜 -4 夢光）。", "desc_en": "Start with Midnight Star Tea.", "perk": "energy_drink"},
+	"combo": {"name": "連星之夜", "name_en": "Binary Night", "desc": "開局帶著連星徽章（連斬倍率成長更快）。", "desc_en": "Start with the Binary Star Badge.", "perk": "combo_badge"},
 }
 
 static func today() -> String:

@@ -8,7 +8,7 @@ const Meta = preload("res://src/data/meta.gd")
 const Daily = preload("res://src/data/daily.gd")
 
 const META_VERSION := 1
-const VERSION := "0.8.0"
+const VERSION := "0.9.0"
 
 var run = null
 var meta: Dictionary = {}
@@ -20,6 +20,9 @@ var pending_rewards: Dictionary = {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Window / browser-tab title. (project config/name is kept from earlier builds so existing
+	# save folders keep working.)
+	DisplayServer.window_set_title("夢境守望者：巨夢來襲 · Dream Warden")
 	settings = {"master": 0.8, "music": 0.8, "sfx": 0.85, "mute": false, "lang": _default_lang(), "ui_scale": 1.0, "fullscreen": false, "fast": false, "settings_v": 2}
 	var s := Save.read_json(Save.SETTINGS_PATH)
 	for k in s.keys():
