@@ -287,11 +287,12 @@ func _ptr_down(i: int, local: Vector2) -> void:
 		_btn_ptr[i] = "grapple"
 		grapple_down.emit()
 		return
-	if _stick_id == -99:
-		_stick_id = i
-		_stick_base = local
-		_stick_pos = local
-		move_changed.emit(Vector2.ZERO)
+	# A new finger outside the buttons always takes the stick, even if an older stick finger's
+	# release got lost (slid off the screen, system gesture, popup): the stick can never get stuck.
+	_stick_id = i
+	_stick_base = local
+	_stick_pos = local
+	move_changed.emit(Vector2.ZERO)
 
 func _ptr_move(i: int, local: Vector2) -> void:
 	if i != _stick_id:
@@ -313,6 +314,9 @@ func _ptr_up(i: int) -> void:
 		if _btn_ptr[i] == "grapple":
 			grapple_up.emit()
 		_btn_ptr.erase(i)
+	elif _btn_ptr.is_empty() and _stick_id != -99 and i != _stick_id and not _touch_mode:
+		_stick_id = -99
+		move_changed.emit(Vector2.ZERO)
 
 # ---------------------------------------------------------------- drawing helpers
 
