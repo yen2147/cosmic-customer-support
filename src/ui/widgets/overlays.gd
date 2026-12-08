@@ -5,7 +5,6 @@ const UI = preload("res://src/ui/ui.gd")
 const PixelArt = preload("res://src/art/pixel_art.gd")
 const Loc = preload("res://src/data/loc.gd")
 const Story = preload("res://src/data/story.gd")
-const CardView = preload("res://src/ui/widgets/card_view.gd")
 
 const EMOTE := {"angry": "#!", "shock": "!!", "sad": "…", "happy": "♪", "smug": "~", "neutral": ""}
 
@@ -13,7 +12,7 @@ static func _dim(parent: Node, alpha: float = 0.6) -> Control:
 	var root := Control.new()
 	UI.full_rect(root)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	root.z_index = 150   # above hand cards, which use z_index for fanning
+	root.z_index = 150   # above the desk fx layer
 	var bg := ColorRect.new()
 	bg.color = Color(0.03, 0.02, 0.08, alpha)
 	UI.full_rect(bg)
@@ -166,56 +165,6 @@ static func info(parent: Node, title: String, body: String, icon_id: String = ""
 	return root
 
 ## Deck grid. mode: "view" | "pick". filter: Callable(idx)->bool. on_pick(idx).
-static func deck_picker(parent: Node, deck: Array, title: String, on_pick: Callable, filter: Callable = Callable(), show_upgraded: bool = false) -> Control:
-	var root := _dim(parent, 0.82)
-	var vb := VBoxContainer.new()
-	UI.full_rect(vb)
-	vb.offset_top = 16 + Platform.safe["top"]
-	vb.offset_bottom = -16 - Platform.safe["bottom"]
-	vb.offset_left = 12
-	vb.offset_right = -12
-	vb.add_theme_constant_override("separation", 10)
-	root.add_child(vb)
-	var top := HBoxContainer.new()
-	var tl := UI.label(title, 26, UI.C_ACCENT)
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(tl)
-	top.add_child(UI.button(Loc.t("cancel") if on_pick.is_valid() else Loc.t("close"), func(): root.queue_free(), 20))
-	vb.add_child(top)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(scroll)
-	var grid := HFlowContainer.new()
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	grid.alignment = FlowContainer.ALIGNMENT_CENTER
-	scroll.add_child(grid)
-	var order := range(deck.size())
-	order.sort_custom(func(a, b):
-		var ta: String = deck[a]["id"]
-		var tb: String = deck[b]["id"]
-		return ta < tb)
-	var csize := Vector2(150, 214) if Platform.landscape else Vector2(156, 222)
-	for i in order:
-		var c: Dictionary = deck[i].duplicate()
-		if show_upgraded:
-			c["up"] = true
-		var ok: bool = not filter.is_valid() or filter.call(i)
-		var cv = CardView.new()
-		cv.setup(c, csize)
-		cv.playable = ok
-		cv.refresh()
-		var idx: int = i
-		if on_pick.is_valid() and ok:
-			cv.tapped.connect(func(_v):
-				Audio.sfx("stamp")
-				root.queue_free()
-				on_pick.call(idx))
-		grid.add_child(cv)
-	return root
-
 static func toast(parent: Node, text: String, col: Color = UI.C_TEXT, at: Vector2 = Vector2(-1, -1), dur: float = 1.6) -> void:
 	var l := UI.label(text, 24, col, HORIZONTAL_ALIGNMENT_CENTER)
 	l.add_theme_color_override("font_outline_color", UI.C_EDGE)

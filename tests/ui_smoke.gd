@@ -36,62 +36,62 @@ func _process(delta: float) -> bool:
 			G.enter_node(G.run.available_nodes()[0])
 		2:
 			print("screen: ", main.current_name)
-			var bs = main.current
-			# play every playable card, prefer targeting first living enemy
-			for i in 6:
-				if bs.b.phase != "player" or bs.busy:
-					break
-				for j in bs.b.hand.size():
-					if bs.b.play_block_reason(j) == "":
-						bs._select(j)
-						bs._try_play_selected()
-						break
-			wait = 1.5
+			var ds = main.current
+			# skip the intro, serve customers for a few seconds
+			ds._close_modal()
+			ds._state = "play"
+			for i in 120:
+				ds.sh.tick(0.05)
+				var c = ds.sh.find(ds.sh.selected)
+				if c != null and not c["needs"].is_empty():
+					ds._on_tool(String(c["needs"][0]))
+				ds._drain_events()
+			ds._on_window(0)
+			ds._on_tool("form")
+			ds._drain_events()
+			print("desk served ", ds.sh.served, " score ", ds.sh.score)
+			wait = 0.6
 		3:
-			var bs = main.current
-			if main.current_name == "battle" and bs.b != null and bs.b.phase == "player" and not bs.busy:
-				bs._end_turn()
-			wait = 3.0
+			main.current._show_help()
+			wait = 0.4
 		4:
-			# switch to landscape layout and back while in battle
+			main.current._close_modal()
+			# switch to landscape layout while on the desk
 			root.size = Vector2i(1600, 900)
 			wait = 0.5
 		5:
 			print("layout landscape=", P.landscape, " screen ", main.current_name)
-			if main.current_name == "battle":
-				var bs = main.current
-				# force a rewrite to test the overlay
-				bs.b.add_glitch(100)
-				for j in bs.b.hand.size():
-					if bs.b.play_block_reason(j) == "":
-						bs._select(j)
-						bs._try_play_selected()
-						break
-			wait = 1.5
+			var ds = main.current
+			ds.sh._add_glitch(100.0)
+			ds.sh.tick(0.01)
+			ds._drain_events()
+			wait = 0.6
 		6:
-			if main.current_name == "battle":
-				var bs = main.current
-				print("battle phase ", bs.b.phase, " rewrites ", bs.b.rewrite_count)
-				if bs.b.phase == "rewrite":
-					bs.b.choose_rewrite(0)
-					bs.busy = false
-					bs._sync_all(true)
-				# win instantly
-				for e in bs.b.enemies:
-					if e["alive"]:
-						bs.b.deal_damage(e, 999, "test")
-				bs.b._check_end()
-				bs.busy = false
-				bs._post_action_checks()
-			wait = 2.5
+			var ds = main.current
+			print("desk phase ", ds.sh.phase)
+			if ds.sh.phase == "rewrite":
+				ds._close_modal()
+				ds.sh.choose_rewrite(ds.sh.rewrite_choices[0])
+			ds.sh.served = ds.sh.quota_n
+			ds.sh.t = ds.sh.duration
+			ds.sh.tick(0.01)
+			ds._drain_events()
+			wait = 1.5
 		7:
-			print("screen after battle: ", main.current_name)
+			print("end panel modal=", main.current._modal != null)
+			main.current._close_modal()
+			G.finish_shift()
+			print("screen after shift: ", main.current_name)
 			root.size = Vector2i(720, 1400)
 			wait = 0.5
 		8:
 			print("layout landscape=", P.landscape)
 			if main.current_name == "reward":
-				main.current._done()
+				var rs = main.current
+				var ch: Array = G.run.data["pending_rewards"].get("choices", [])
+				if not ch.is_empty():
+					G.run.take_choice(ch[0])
+				rs._done()
 		9:
 			print("screen: ", main.current_name)
 			for t in ["shop", "rest", "event"]:
@@ -132,7 +132,9 @@ func _process(delta: float) -> bool:
 			G.start_training()
 		20:
 			print("screen: ", main.current_name, " training=", G.training)
-			main.current._show_help()
+			var ds = main.current
+			ds._tr_next()
+			wait = 0.5
 		21:
 			G.finish_training(false)
 		22:

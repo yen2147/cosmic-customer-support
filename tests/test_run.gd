@@ -1,17 +1,16 @@
 extends RefCounted
-## Run-level tests + balance simulation (bot plays complete shifts with archetype preferences).
+## Run-level tests + balance simulation (a desk bot plays complete runs with specialty preferences).
 
 const RunState = preload("res://src/core/run_state.gd")
 const MapGen = preload("res://src/core/map_gen.gd")
-const Bot = preload("res://src/core/bot.gd")
-const Cards = preload("res://src/data/cards.gd")
+const Bot = preload("res://src/core/desk_bot.gd")
+const Desk = preload("res://src/data/desk.gd")
 const Events = preload("res://src/data/events.gd")
 const Rng = preload("res://src/core/rng.gd")
 const Meta = preload("res://src/data/meta.gd")
-const Battle = preload("res://src/core/battle.gd")
-const Relics = preload("res://src/data/relics.gd")
 
-const SUITES := ["test_map_gen", "test_map_determinism", "test_save_roundtrip", "test_events_apply", "test_meta", "test_tracks", "test_chain", "test_daily", "test_relic_choices", "test_training_deck", "test_full_runs", "test_archetype_balance"]
+const SUITES := ["test_map_gen", "test_map_determinism", "test_save_roundtrip", "test_events_apply", "test_meta", "test_tracks",
+	"test_daily", "test_reward_choices", "test_shop", "test_finish_shift", "test_full_runs", "test_archetype_balance"]
 
 var runner
 
@@ -58,16 +57,18 @@ func test_save_roundtrip() -> void:
 	r.new_run(4242)
 	var key: String = r.available_nodes()[0]
 	r.enter_node(key)
-	r.add_card("kpi_slam", true)
+	r.upgrade_tool("stamp")
+	r.add_perk("zen_plant")
 	var json := JSON.stringify(r.data)
 	var r2 = RunState.new()
 	check(r2.load_data(JSON.parse_string(json)), "load ok")
-	check(r2.data["deck"].size() == r.data["deck"].size(), "deck preserved")
+	check(r2.data["perks"] == r.data["perks"], "perks preserved")
+	check(typeof(r2.data["tools"]["stamp"]) == TYPE_INT and int(r2.data["tools"]["stamp"]) == 2, "tool levels int after load")
 	check(r2.available_nodes() == r.available_nodes(), "map navigation preserved after JSON")
 	check(typeof(r2.data["hp"]) == TYPE_INT, "hp int after load")
-	check(r2.encounter_for(key) == r.encounter_for(key), "same encounter after reload")
+	check(r2.shift_seed(key) == r.shift_seed(key), "same shift seed after reload")
 	var bad = RunState.new()
-	check(not bad.load_data({"version": 999}), "rejects incompatible save version")
+	check(not bad.load_data({"version": 1}), "rejects old card-game saves")
 
 func test_events_apply() -> void:
 	var meta := {"flags": {}, "clues": 0}
@@ -91,72 +92,72 @@ func test_events_apply() -> void:
 	var flags := {"dog_friend": true}
 	check(Events.resolved("dog_lawsuit", flags)["options"].size() == 2, "dog event remembers friendship")
 
-## Plays a whole run with a bot. pref = preferred card type for picks ("" = any). Returns summary.
+## Plays a whole run with a bot. pref = specialty whose perks it prefers ("" = any).
 func sim_run(seed_value: int, pref: String, opts := {}) -> Dictionary:
 	var r = RunState.new()
-	r.new_run(seed_value, opts)
+	var o := {"track": pref}
+	if opts.has("rank"):
+		o["rank"] = int(opts["rank"])
+	r.new_run(seed_value, o)
+	var think: float = float(opts.get("think", 0.5))
+	var err: float = float(opts.get("err", 0.07))
+	var rng = Rng.new(seed_value)
 	var meta := {"flags": {}, "clues": 0}
-	var rng = Rng.new(seed_value + 1)
-	var floors := 0
+	var stars_total := 0
+	var shifts := 0
 	while true:
 		var avail: Array = r.available_nodes()
 		if avail.is_empty():
 			break
-		var key: String = rng.pick(avail)
+		# Prefer rest when hurt, otherwise fights (more rewards).
+		var key: String = avail[0]
+		var best := -999
+		for k in avail:
+			var t: String = r.node(k)["type"]
+			var score := rng.randi_range(0, 3)
+			var hurt: bool = int(r.data["hp"]) < int(r.data["max_hp"]) * 0.5
+			match t:
+				"rest": score += 6 if hurt else 0
+				"shop": score += 4 if int(r.data["gold"]) >= 90 else 0
+				"elite": score += -4 if hurt else 3
+				"battle": score += 2
+				"event", "special": score += 1
+			if score > best:
+				best = score
+				key = k
 		var n: Dictionary = r.enter_node(key)
-		floors += 1
 		match n["type"]:
 			"battle", "elite", "boss":
-				var b = r.make_battle(key)
-				b.start()
-				var bot = Bot.new("greedy", seed_value + floors)
-				bot.play_battle(b)
-				check(b.is_over(), "run battle finished")
-				var rewards: Dictionary = r.finish_battle(b, key)
-				if b.phase != "won":
-					return {"won": false, "floor": floors, "deck": r.data["deck"].size()}
-				if not rewards.get("relic_choices", []).is_empty():
-					r.take_relic(rewards["relic_choices"][0])
-				var picks: Array = rewards["cards"]
-				var chosen := ""
-				# Like a person: lean into the specialty, but stop at ~6 cards of it and take other good cards.
-				var have := 0
-				for c in r.data["deck"]:
-					if Cards.CARDS[c["id"]]["type"] == pref:
-						have += 1
-				var p2: String = pref if have < 6 else ""
-				for id in picks:
-					if p2 == "" or Cards.CARDS[id]["type"] == p2:
-						chosen = id
-						break
-				if chosen == "" and p2 == "" and not picks.is_empty():
-					chosen = picks[0]
-				if chosen != "":
-					r.add_card(chosen)
+				var sh = r.make_shift(key)
+				Bot.play(sh, think, err, seed_value + shifts)
+				shifts += 1
+				stars_total += int(sh.result.get("stars", 0))
+				var rw: Dictionary = r.finish_shift(sh, key)
+				if rw.is_empty():
+					return {"won": false, "floor": int(r.data["floor"]), "stars": stars_total, "shifts": shifts, "perks": r.data["perks"].size()}
 				if n["type"] == "boss":
-					return {"won": true, "floor": floors, "deck": r.data["deck"].size()}
-			"rest":
-				if r.data["hp"] < r.data["max_hp"] * 0.6:
-					r.heal(int(r.data["max_hp"] * 0.3))
-				else:
-					for i in r.data["deck"].size():
-						if r.can_upgrade(i):
-							r.upgrade_card(i)
-							break
+					return {"won": true, "floor": int(r.data["floor"]), "stars": stars_total, "shifts": shifts, "perks": r.data["perks"].size()}
+				_bot_pick(r, rw["choices"], pref)
 			"shop":
-				var stock: Dictionary = r.shop_stock(key)
-				for c in stock["cards"]:
-					if not c["sold"] and r.data["gold"] >= c["price"] and (pref == "" or Cards.CARDS[c["id"]]["type"] == pref):
-						r.data["gold"] -= int(c["price"])
-						c["sold"] = true
-						r.add_card(c["id"])
-				if not stock["removed"] and r.data["gold"] >= stock["remove_cost"]:
-					for i in r.data["deck"].size():
-						if r.data["deck"][i]["id"] in ["coffee_splash", "please_calm"]:
-							r.remove_card(i)
-							r.data["gold"] -= int(stock["remove_cost"])
-							stock["removed"] = true
-							break
+				var st: Dictionary = r.shop_stock(key)
+				for it in st["perks"]:
+					if int(r.data["gold"]) >= int(it["price"]) and not it["sold"]:
+						r.data["gold"] = int(r.data["gold"]) - int(it["price"])
+						it["sold"] = true
+						r.add_perk(it["id"])
+				for it in st["upgrades"]:
+					if int(r.data["gold"]) >= int(it["price"]) and not it["sold"]:
+						r.data["gold"] = int(r.data["gold"]) - int(it["price"])
+						it["sold"] = true
+						r.upgrade_tool(it["id"])
+				if int(r.data["hp"]) < int(r.data["max_hp"]) / 2 and int(r.data["gold"]) >= int(st["heal_cost"]):
+					r.data["gold"] = int(r.data["gold"]) - int(st["heal_cost"])
+					r.heal(15)
+			"rest":
+				if int(r.data["hp"]) < int(r.data["max_hp"]) * 0.7 or r.upgradable_tools().is_empty():
+					r.heal(int(int(r.data["max_hp"]) * 0.35))
+				else:
+					r.upgrade_tool(r.upgradable_tools()[0])
 			"event", "special":
 				var eid: String = r.event_for(key, n["type"])
 				var ev := Events.resolved(eid, meta["flags"])
@@ -164,13 +165,23 @@ func sim_run(seed_value: int, pref: String, opts := {}) -> Dictionary:
 					if r.option_available(opt, meta):
 						var res: Dictionary = r.apply_effects(opt["effects"], meta, key)
 						for p in res["pending"]:
-							if p == "remove_choice" and r.data["deck"].size() > 5:
-								r.remove_card(0)
-							elif p == "duplicate_choice":
-								r.add_card(r.data["deck"][r.data["deck"].size() - 1]["id"])
+							if not r.upgradable_tools().is_empty():
+								r.upgrade_tool(r.upgradable_tools()[0])
 						break
-		check(r.data["hp"] >= 0, "hp non-negative")
-	return {"won": false, "floor": floors, "deck": r.data["deck"].size()}
+	return {"won": false, "floor": int(r.data["floor"]), "stars": stars_total, "shifts": shifts, "perks": r.data["perks"].size()}
+
+func _bot_pick(r, choices: Array, pref: String) -> void:
+	if choices.is_empty():
+		return
+	for c in choices:
+		if c["type"] == "perk" and pref != "" and Desk.PERKS[c["id"]].get("track", "") == pref:
+			r.take_choice(c)
+			return
+	for c in choices:
+		if c["type"] == "perk" and Desk.PERKS[c["id"]]["rarity"] == "rare":
+			r.take_choice(c)
+			return
+	r.take_choice(choices[0])
 
 func test_meta() -> void:
 	check(Meta.rank_for(0) == 1, "rank 1 at 0 xp")
@@ -180,10 +191,9 @@ func test_meta() -> void:
 	check(Meta.xp_to_next(999999)[1] == 0, "xp_to_next at max")
 	check(Meta.has(2, "device_track") and not Meta.has(1, "device_track"), "unlock gating")
 	check(Meta.next_unlock(1)["rank"] == 2 and Meta.next_unlock(99).is_empty(), "next_unlock")
-	var run := {"floor": 5, "stats": {"battles": 3, "elites": 1, "complaints": 2, "rewrites": 1}}
+	var run := {"floor": 5, "stats": {"served": 30, "stars": 6, "elites": 1, "rewrites": 2}}
 	var t := Meta.total(Meta.run_xp(run))
-	check(t == 40 + 15 + 25 + 12 + 10, "run xp sum (%d)" % t)
-	check(t > 0, "a lost run still earns xp")
+	check(t == 40 + 30 + 24 + 20 + 16, "run xp sum (%d)" % t)
 	run["victory"] = true
 	check(Meta.total(Meta.run_xp(run)) == t + 150, "victory bonus")
 	run["overtime"] = true
@@ -192,56 +202,27 @@ func test_meta() -> void:
 func test_tracks() -> void:
 	for id in Meta.TRACKS.keys():
 		var tr: Dictionary = Meta.TRACKS[id]
-		check(Cards.has(tr["card"]), "track card exists " + id)
+		check(Desk.PERKS.has(tr["perk"]) and Desk.TOOLS.has(tr["tool"]), "track kit exists " + id)
 		var r = RunState.new()
 		r.new_run(777, {"track": id, "rank": int(tr["rank"])})
-		var ids := []
-		for c in r.data["deck"]:
-			ids.append(c["id"])
-		check(ids.has(tr["card"]), "track adds card " + id)
-		check(r.data["relics"].has(tr["relic"]), "track adds relic " + id)
-		for i in 30:
-			var ch: Array = r.card_choices(Rng.new(i), "elite")
-			check(ch.size() == 3, "rank 1 gets 3 choices")
-			var match_type := false
-			for c in ch:
-				check(not Meta.LOCKED_RARES.has(c), "locked rare not offered below rank 3")
-				if Cards.get_def(c)["type"] == id:
-					match_type = true
-			check(match_type, "a choice matches the specialty " + id)
-	var r2 = RunState.new()
-	r2.new_run(778, {"track": "exploit", "rank": 7})
-	check(r2.card_choices(Rng.new(1), "normal").size() == 4, "rank 5+ gets 4 choices")
-	check(r2.data["relics"].has("coffee_mug"), "rank 7 starts with the mug")
-	var r3 = RunState.new()
-	r3.new_run(779)
-	check(r3.card_choices(Rng.new(1), "normal").size() == 3, "default run keeps 3 choices")
-	var r4 = RunState.new()
-	r4.new_run(780, {"track": "enforce", "rank": 6, "overtime": true})
-	var b = r4.make_battle(r4.available_nodes()[0])
-	check(b.enemy_hp_mult > 1.1, "overtime raises enemy hp")
-
-func test_chain() -> void:
-	var b = Battle.new()
-	var deck := []
-	for i in 10:
-		deck.append({"id": "coffee_splash", "up": false})
-	b.setup(deck, ["late_notice", "late_notice"], 5, {"hp": 60, "max_hp": 60, "relics": [], "enemy_hp_mult": 5.0})
-	b.start()
-	b.take_events()
-	b.energy = 99
-	var hand_before: int = b.hand.size()
-	var en_before: int = b.energy
-	var chain_n := []
-	for i in 3:
-		b.play_card(0, b.living_enemies()[0]["uid"])
-		for ev in b.take_events():
-			if ev["t"] == "chain":
-				chain_n.append(int(ev["n"]))
-		if b.is_over():
-			break
-	check(chain_n.has(2), "chain event from 2nd card")
-	check(b.is_over() or b.hand.size() == hand_before - 3 + 1, "3rd card draws 1 (%d -> %d)" % [hand_before, b.hand.size()])
+		check(r.data["perks"].has(tr["perk"]), "track adds perk " + id)
+		check(int(r.data["tools"][tr["tool"]]) == 2, "track adds Lv2 tool " + id)
+		check(r.data["perks"].has("lanyard"), "everyone starts with the lanyard")
+		var rng = Rng.new(5)
+		var offer: Array = r.reward_choices(rng, "normal", 3)
+		var fits := false
+		for c in offer:
+			if c["type"] == "perk" and Desk.PERKS[c["id"]].get("track", "") == id:
+				fits = true
+		check(fits or Desk.perks_for_track(id).all(func(p): return r.data["perks"].has(p)), "reward offer fits specialty " + id)
+	var low = RunState.new()
+	low.new_run(9, {"track": "", "rank": 1})
+	for s in 40:
+		for c in low.reward_choices(Rng.new(s), "elite", 4):
+			check(c["type"] == "tool" or Desk.PERKS[c["id"]]["rarity"] != "rare", "rares locked below rank 3")
+	var mug = RunState.new()
+	mug.new_run(9, {"track": "", "rank": 7})
+	check(mug.data["perks"].has("coffee_machine"), "rank 7 starts with coffee machine")
 
 func test_daily() -> void:
 	var Daily = load("res://src/data/daily.gd")
@@ -249,83 +230,105 @@ func test_daily() -> void:
 	check(a.size() == 3 and a == Daily.missions_for("2026-12-08"), "missions deterministic per date")
 	check(a[0] != a[1] and a[1] != a[2] and a[0] != a[2], "missions distinct")
 	var meta := {"xp": 0}
-	var d: Dictionary = Daily.ensure(meta, "2026-12-08")
-	check(d["missions"].size() == 3, "daily ensure creates missions")
-	var big := {"battles": 99, "complaints": 99, "rewrites": 99, "max_chain": 99, "max_hit": 99, "elites": 99, "damage": 9999, "floor": 99}
-	var newly: Array = Daily.add_progress(meta, big) if Daily.today() == "2026-12-08" else []
-	# progress for another date's dict: use ensure with today's date instead
-	meta = {"xp": 0}
 	Daily.ensure(meta)
-	newly = Daily.add_progress(meta, big)
+	var big := {"served": 999, "stars": 99, "three_stars": 99, "rewrites": 99, "max_combo": 99, "best_customer": 9999, "elites": 99, "score": 999999, "floor": 99}
+	var newly: Array = Daily.add_progress(meta, big)
 	check(newly.size() == 3, "all missions complete with huge stats")
 	var xp: int = Daily.claim(meta, 0)
 	check(xp > 0 and int(meta["xp"]) == xp, "claim gives xp")
 	check(Daily.claim(meta, 0) == 0, "cannot claim twice")
 	var m2 := {"xp": 0}
 	Daily.ensure(m2)
-	Daily.add_progress(m2, {"max_hit": 5})
-	Daily.add_progress(m2, {"max_hit": 3})
+	Daily.add_progress(m2, {"max_combo": 9})
+	Daily.add_progress(m2, {"max_combo": 4})
 	for m in m2["daily"]["missions"]:
-		if m["id"] == "big_hit":
-			check(int(m["prog"]) == 5, "max missions keep best")
+		if m["id"] == "combo":
+			check(int(m["prog"]) == 9, "max missions keep best")
+	for id in Daily.MISSIONS.keys():
+		check(big.has(Daily.MISSIONS[id]["stat"]), "mission stat is fed by the game: " + id)
 	var c: Dictionary = Daily.challenge("2026-12-08")
 	check(c == Daily.challenge("2026-12-08") and Meta.TRACKS.has(c["track"]) and Daily.TWISTS.has(c["twist"]), "challenge deterministic")
 	for tw in Daily.TWISTS.values():
-		if tw.has("relic"):
-			check(Relics.INFO.has(tw["relic"]), "twist relic exists")
+		if tw.has("perk"):
+			check(Desk.PERKS.has(tw["perk"]), "twist perk exists")
 
-func test_relic_choices() -> void:
-	for id in Relics.INFO.keys():
-		check(load("res://src/art/pixel_art.gd").ICONS.has(Relics.INFO[id]["icon"]), "relic icon exists " + id)
-	for track in Meta.TRACKS.keys():
-		var r = RunState.new()
-		r.new_run(4000, {"track": track, "rank": 9})
-		for i in 10:
-			var ch: Array = r.relic_choices_for(Rng.new(i), 3)
-			check(ch.size() == 3, "3 relic choices")
-			check(Relics.INFO[ch[0]].get("track", "") == track, "first relic choice fits specialty " + track)
-			for id in ch:
-				check(not id in r.data["relics"], "relic choice not owned")
-			check(ch[0] != ch[1] and ch[1] != ch[2] and ch[0] != ch[2], "relic choices distinct")
+func test_reward_choices() -> void:
+	var r = RunState.new()
+	r.new_run(31, {"track": "enforce"})
+	for s in 30:
+		var ch: Array = r.reward_choices(Rng.new(s), "normal", 3)
+		check(ch.size() == 3, "3 choices")
+		var ids := {}
+		var tools := 0
+		for c in ch:
+			check(not ids.has(c["id"]), "no duplicate choices")
+			ids[c["id"]] = true
+			if c["type"] == "tool":
+				tools += 1
+			else:
+				check(not r.data["perks"].has(c["id"]), "never offers an owned perk")
+		check(tools == 1, "exactly one tool upgrade offered")
+	for id in Desk.TOOL_ORDER:
+		r.data["tools"][id] = 3
+	var ch2: Array = r.reward_choices(Rng.new(1), "normal", 3)
+	check(ch2.all(func(c): return c["type"] == "perk"), "no upgrades when all tools are maxed")
+	r.upgrade_tool("stamp")
+	check(int(r.data["tools"]["stamp"]) == 3, "tool level capped at 3")
 
-func test_training_deck() -> void:
-	var b = Battle.new()
-	var deck := []
-	for id in ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm", "system_error", "coffee_splash", "coffee_splash", "coffee_splash", "please_calm"]:
-		deck.append({"id": id, "up": false})
-	b.setup(deck, ["trainee"], 1, {"hp": 60, "max_hp": 60, "relics": [], "no_shuffle": true})
-	b.start()
-	var ids := []
-	for c in b.hand:
-		ids.append(c["id"])
-	check(ids == ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm"], "training hand drawn in order")
-	check(b.incoming_damage()["total"] == 6, "training enemy hits 6")
-	var calm := ids.find("please_calm")
-	b.play_card(calm, -1)
-	check(b.incoming_damage()["after_block"] == 1, "block preview 6-5=1")
+func test_shop() -> void:
+	var r = RunState.new()
+	r.new_run(12)
+	var st: Dictionary = r.shop_stock("3:1")
+	check(st["perks"].size() == 3 and st["upgrades"].size() == 2, "shop stocks 3 perks + 2 upgrades")
+	check(r.shop_stock("3:1") == st, "shop stock is stable")
+	for it in st["perks"]:
+		check(int(it["price"]) >= 60, "perk price sane")
+
+func test_finish_shift() -> void:
+	var r = RunState.new()
+	r.new_run(55)
+	var key: String = r.available_nodes()[0]
+	r.enter_node(key)
+	var sh = r.make_shift(key)
+	check(sh.tools["stamp"] == 1 and sh.perks.has("lanyard"), "shift gets the build")
+	Bot.play(sh, 0.4, 0.03, 1)
+	var g0 := int(r.data["gold"])
+	var rw: Dictionary = r.finish_shift(sh, key)
+	check(not rw.is_empty(), "good shift gives rewards")
+	check(int(r.data["gold"]) == g0 + int(rw["gold"]), "pay added")
+	check(rw["choices"].size() >= 2, "reward choices offered")
+	check(int(r.data["stats"]["shifts"]) == 1 and int(r.data["stats"]["served"]) > 0, "stats tracked")
+	var r2 = RunState.new()
+	r2.new_run(56)
+	var k2: String = r2.available_nodes()[0]
+	r2.enter_node(k2)
+	var s2 = r2.make_shift(k2)
+	s2.hp = 0
+	s2.tick(0.1)
+	check(r2.finish_shift(s2, k2).is_empty(), "sanity 0 ends the run")
 
 func test_full_runs() -> void:
 	var wins := 0
-	var n := 30
-	var floor_sum := 0
+	var floors := 0
+	var n := 12
 	for s in n:
-		var res := sim_run(10000 + s, "")
+		var res := sim_run(1000 + s, ["enforce", "negotiate", "exploit", "device"][s % 4])
+		check(int(res["floor"]) >= 1, "run progresses")
+		check(int(res["shifts"]) >= 1, "run plays shifts")
 		if res["won"]:
 			wins += 1
-		floor_sum += int(res["floor"])
-	print("  full runs (any picks): %d/%d won, avg floor %.1f" % [wins, n, floor_sum / float(n)])
-	check(true, "full runs completed")
+		floors += int(res["floor"])
+	print("  full runs (avg player): %d/%d wins, avg floor %.1f" % [wins, n, floors / float(n)])
+	check(floors / float(n) >= 4.0, "average player gets reasonably far")
 
 func test_archetype_balance() -> void:
-	var n := int(OS.get_environment("BALANCE_N")) if OS.get_environment("BALANCE_N") != "" else 40
-	for rank in [1, 7]:
-		for pref in ["enforce", "negotiate", "exploit", "device"]:
-			var wins := 0
-			var floor_sum := 0
-			for s in n:
-				var res := sim_run(20000 + s, pref, {"track": pref, "rank": rank})
-				if res["won"]:
-					wins += 1
-				floor_sum += int(res["floor"])
-			print("  rank %d %-9s : win %3.0f%%  avg floor %.1f" % [rank, pref, 100.0 * wins / n, floor_sum / float(n)])
-	check(true, "archetype sims completed")
+	var line := "  balance (wins/%d):" % 10
+	for pref in ["enforce", "negotiate", "exploit", "device", ""]:
+		var wins := 0
+		for s in 10:
+			if sim_run(2000 + s * 13, pref, {"think": 0.45, "err": 0.05})["won"]:
+				wins += 1
+		line += " %s %d" % [pref if pref != "" else "none", wins]
+		check(wins >= 1, "%s can win" % (pref if pref != "" else "no specialty"))
+		check(wins <= 10, "sanity")
+	print(line)

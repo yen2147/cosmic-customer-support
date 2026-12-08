@@ -5,7 +5,7 @@ const UI = preload("res://src/ui/ui.gd")
 const SCREENS := {
 	"title": "res://src/ui/screens/title_screen.gd",
 	"map": "res://src/ui/screens/map_screen.gd",
-	"battle": "res://src/ui/screens/battle_screen.gd",
+	"desk": "res://src/ui/screens/desk_screen.gd",
 	"reward": "res://src/ui/screens/reward_screen.gd",
 	"shop": "res://src/ui/screens/shop_screen.gd",
 	"rest": "res://src/ui/screens/rest_screen.gd",

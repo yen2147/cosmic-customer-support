@@ -20,7 +20,7 @@ const SCENES := {
 		["system", "neutral", "【全宇宙公告】宇宙的規則出了點小問題。請同仁保持正常作業。", "[ALL-UNIVERSE NOTICE] The rules of the universe have a minor issue. Please keep working normally."],
 		["xiaoyin", "happy", "喀喀！新同事你好！我是印表機小印。這裡是宇宙客服中心，負責處理全宇宙的客訴！", "Ka-chk! Hi, new coworker! I'm Lil' Print, the printer. This is Cosmic Customer Support. We handle the whole universe's complaints!"],
 		["wang", "shock", "你就是新人？……「員工資料不存在，但已完成到職」？算了，系統說你存在就存在。", "You're the new hire? ...\"Employee record not found, onboarding complete\"? Whatever. If the system says you exist, you exist."],
-		["wang", "angry", "幾十億年的客訴剛剛全部重開，星期一還拒絕結束。拿著這疊卡牌，去處理。", "Billions of years of complaints just reopened, and Monday refuses to end. Take these cards. Go handle it."],
+		["wang", "angry", "幾十億年的客訴剛剛全部重開，星期一還拒絕結束。櫃台交給你了，去處理。", "Billions of years of complaints just reopened, and Monday refuses to end. The counter is yours. Go handle it."],
 		["xiaoyin", "happy", "別怕，第一場我會在旁邊一步一步教你！", "Don't worry, I'll walk you through the first one step by step!"],
 		["player", "neutral", "（我的案件清單最上面，有一筆奇怪的紀錄：案件 000000。處理人員：我。）", "(At the top of my case list is a strange entry: Case 000000. Handler: me.)"],
 	],

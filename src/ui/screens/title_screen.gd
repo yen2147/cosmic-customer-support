@@ -32,7 +32,7 @@ func build() -> void:
 	var sub := UI.label(Loc.UI["subtitle"][0] + "  ·  " + Loc.UI["title"][1], 22, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(sub)
-	var genre := UI.label("Turn-based card roguelike" if Loc.lang == "en" else "回合制卡牌冒險 · Roguelike", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var genre := UI.label("Real-time service-desk roguelite" if Loc.lang == "en" else "即時櫃台服務 · Roguelite", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(genre)
 	var chars := HBoxContainer.new()
 	chars.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -64,8 +64,8 @@ func build() -> void:
 	pitch.add_child(pv)
 	var en := Loc.lang == "en"
 	var lines := [
-		["stamp", "You're cosmic customer support. Use CARDS to deal with absurd complaints." if en else "你是宇宙客服：用「卡牌」打發荒謬客訴"],
-		["i_glitch", "Break reality to 100% and rewrite a law of physics." if en else "把現實搞壞到 100，就能改寫一條宇宙規則"],
+		["stamp", "Serve absurd cosmic customers fast. Chain them for huge COMBOS." if en else "飛快服務荒謬的宇宙客戶，連續處理衝高「連段」"],
+		["i_glitch", "Break reality to 100 and rewrite a law of the universe." if en else "把現實搞壞到 100，就能改寫一條宇宙規則"],
 		["n_boss", "Climb the floors and beat the boss: the Eternal Monday." if en else "一路往上，打倒魔王「永恆星期一」"],
 	]
 	for ln in lines:
@@ -160,9 +160,9 @@ func _handbook() -> void:
 	var en := Loc.lang == "en"
 	var body := ""
 	if en:
-		body = "GOAL: climb the floors and defeat the boss, the Eternal Monday.\n\n1. Play cards to bring a customer's HP to 0 = case closed.\n2. The icon above an enemy shows its NEXT move. Sword = it will hit you.\n3. 3 Energy per turn. When it's gone, press END TURN. Blue Block soaks up damage.\n4. The yellow \"! Wants\" tag: do what it asks, the enemy skips a turn and you get paid.\n5. Purple cards raise REALITY GLITCH. At 100, rewrite a law of physics for this fight.\n6. Win fights to add new cards. Lose and you start a new shift (the story continues)."
+		body = "GOAL: climb the floors and survive the final shift: the Eternal Monday.\n\n1. Customers come to your windows. Their bubble shows what they need.\n2. Tap a customer, then tap the matching TOOL (gold glow = needed).\n3. Serve customers back-to-back without mistakes to build a COMBO multiplier.\n4. Patience runs out = they storm off and you lose SANITY. 0 Sanity = fired.\n5. Each shift has a timer and a QUOTA. More stars = better rewards.\n6. Mistakes and time raise REALITY GLITCH: higher score, more chaos. At 100, rewrite a law of the universe.\n7. Between shifts, collect perks and upgrade tools to build your style."
 	else:
-		body = "目標：一路往上，打倒魔王「永恆星期一」。\n\n1. 打出卡牌，把客戶的生命打到 0 ＝ 結案。\n2. 敵人頭上的圖示是他「下回合」要做的事，劍＝要打你。\n3. 每回合 3 點能量，用完就按「結束回合」。藍色格擋可以擋傷害。\n4. 黃色「! 訴求」：照做的話，客戶會暫停一回合，你還有獎金。\n5. 紫色卡會提升「現實崩壞指數」，滿 100 可以改寫一條宇宙規則。\n6. 打贏可以挑新卡，牌組越來越強。輸了就重新值班（故事會延續）。"
+		body = "目標：一路往上，撐過最終班「永恆星期一」。\n\n1. 客戶會走到窗口，頭上的泡泡＝他要的東西。\n2. 點客戶，再按對應的「工具」（發金光＝他要的）。\n3. 不失誤地連續服務客戶，「連段」倍率會越來越高。\n4. 耐心耗盡＝客戶生氣離開，扣你的「理智」。理智歸零就被開除。\n5. 每班有時間限制和「業績目標」，星星越多獎勵越好。\n6. 失誤和時間會讓「現實崩壞指數」上升：分數更高、但更混亂。滿 100 可以改寫一條宇宙規則。\n7. 班與班之間收集辦公小物、升級工具，打造你的風格。"
 	Overlays.info(overlay_parent(), Loc.t("how_to"), body, "i_lanyard")
 
 

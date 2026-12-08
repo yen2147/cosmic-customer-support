@@ -2,7 +2,6 @@ extends "res://src/ui/screens/screen_base.gd"
 
 const Events = preload("res://src/data/events.gd")
 const Story = preload("res://src/data/story.gd")
-const Cards = preload("res://src/data/cards.gd")
 
 var _ev: Dictionary = {}
 var _result_text := ""
@@ -71,10 +70,10 @@ func build() -> void:
 			opts.add_child(btn)
 	else:
 		if not _gained.is_empty():
-			for cid in _gained.get("cards", []):
-				opts.add_child(UI.label(("+ Card: %s" if Loc.lang == "en" else "獲得卡牌：%s") % Loc.pick(Cards.CARDS[cid], "name"), 18, UI.C_GOOD))
-			for rid in _gained.get("relics", []):
-				opts.add_child(UI.label(("+ Item: %s" if Loc.lang == "en" else "獲得辦公小物：%s") % Loc.pick(Relics.INFO[rid], "name"), 18, UI.C_GOOD))
+			for pid in _gained.get("perks", []):
+				opts.add_child(UI.label(("+ Perk: %s" if Loc.lang == "en" else "獲得辦公小物：%s") % Loc.pick(Desk.PERKS[pid], "name"), 18, UI.C_GOOD))
+			for tid in _gained.get("tools", []):
+				opts.add_child(UI.label(("+ Tool upgrade: %s" if Loc.lang == "en" else "工具升級：%s") % Loc.pick(Desk.TOOLS[tid], "name"), 18, UI.C_GOOD))
 		var cont := UI.button(Loc.t("proceed"), _continue, 24, Color("2f6f5a"))
 		cont.custom_minimum_size = Vector2(0, 64)
 		opts.add_child(cont)
@@ -82,8 +81,8 @@ func build() -> void:
 func _cond_reason(cond: Dictionary) -> String:
 	if cond.has("gold"):
 		return ("(need $%d)" if Loc.lang == "en" else "（需要 $%d）") % int(cond["gold"])
-	if cond.has("negotiate_cards"):
-		return ("(need %d Negotiate cards)" if Loc.lang == "en" else "（需要 %d 張協商談判卡）") % int(cond["negotiate_cards"])
+	if cond.has("track"):
+		return "(Gentle Soother only)" if Loc.lang == "en" else "（限溫柔安撫專長）"
 	if cond.has("clues"):
 		return "(??? )" if Loc.lang == "en" else "（？？？）"
 	return ""
@@ -110,19 +109,12 @@ func _continue() -> void:
 	_store_result()  # saved before popping, so quitting inside the picker re-offers it
 	var p: String = _pending.pop_front()
 	match p:
-		"remove_choice":
-			Overlays.deck_picker(overlay_parent(), Game.run.data["deck"], Loc.t("choose_remove"), func(idx):
-				Game.run.remove_card(idx)
-				Game.save_run()
-				_continue())
 		"upgrade_choice":
-			Overlays.deck_picker(overlay_parent(), Game.run.data["deck"], Loc.t("choose_upgrade"), func(idx):
-				Game.run.upgrade_card(idx)
-				Game.save_run()
-				_continue(), func(idx): return Game.run.can_upgrade(idx), true)
-		"duplicate_choice":
-			Overlays.deck_picker(overlay_parent(), Game.run.data["deck"], ("Choose a card to copy" if Loc.lang == "en" else "選擇要影印的卡"), func(idx):
-				var c: Dictionary = Game.run.data["deck"][idx]
-				Game.run.add_card(c["id"], c["up"])
+			tool_picker("Upgrade which tool?" if Loc.lang == "en" else "要升級哪個工具？", func(tid: String):
+				if tid != "":
+					Game.run.upgrade_tool(tid)
+					Audio.sfx("buff")
 				Game.save_run()
 				_continue())
+		_:
+			_continue()

@@ -1,9 +1,8 @@
 extends "res://src/ui/screens/screen_base.gd"
-## 入職面談 / Interview: pick a specialty before each shift. The pick gives a signature card +
-## relic and steers card rewards, so every run starts with a clear plan.
+## 入職面談 / Interview: pick a specialty before each run. The pick gives a starting perk + a
+## level-2 tool and steers rewards, so every run starts with a clear plan.
 
 const Meta = preload("res://src/data/meta.gd")
-const Cards = preload("res://src/data/cards.gd")
 
 var _pick := ""
 var _overtime := false
@@ -28,7 +27,7 @@ func build() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(title)
-	vb.add_child(UI.label("Your specialty adds a card + item, and rewards lean that way." if en else "專長會給你 1 張招牌卡 + 1 個道具，之後的選卡也會偏向它。", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("Your specialty gives a perk + a Lv2 tool, and rewards lean that way." if en else "專長會給你 1 個辦公小物 + 1 個 Lv2 工具，之後的獎勵也會偏向它。", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	var grid := GridContainer.new()
 	grid.columns = 4 if Platform.landscape else 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -42,7 +41,7 @@ func build() -> void:
 	vb.add_child(grid)
 	if Meta.has(rank, "overtime"):
 		var ot := CheckBox.new()
-		ot.text = ("Overtime: enemies +20% HP, XP ×1.5" if en else "加班模式：敵人生命 +20%，經驗 ×1.5")
+		ot.text = ("Overtime: +1 quota every shift, XP ×1.5" if en else "加班模式：每班業績目標 +1，經驗 ×1.5")
 		ot.add_theme_font_size_override("font_size", 18)
 		ot.button_pressed = _overtime
 		ot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -88,9 +87,9 @@ func _track_panel(id: String, rank: int, w: float) -> Control:
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pitch)
-	var card: Dictionary = Cards.get_def(tr["card"])
-	var relic: Dictionary = Relics.INFO.get(tr["relic"], {})
-	var gift := UI.wrap_label(("+ %s\n+ %s" % [Loc.pick(card, "name"), Loc.pick(relic, "name")]), 15, UI.C_GOLD)
+	var perk: Dictionary = Desk.PERKS.get(tr["perk"], {})
+	var tool: Dictionary = Desk.TOOLS.get(tr["tool"], {})
+	var gift := UI.wrap_label(("+ %s\n+ %s Lv2" % [Loc.pick(perk, "name"), Loc.pick(tool, "name")]), 15, UI.C_GOLD)
 	gift.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(gift)

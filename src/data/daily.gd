@@ -3,22 +3,23 @@ extends RefCounted
 ## so they are deterministic per calendar date and easy to test.
 
 const MISSIONS := {
-	"cases": {"name": "結案 %d 位客戶", "name_en": "Close %d cases", "goal": 5, "xp": 40, "stat": "battles"},
-	"complaints": {"name": "受理 %d 個訴求", "name_en": "Resolve %d complaints", "goal": 3, "xp": 50, "stat": "complaints"},
+	"served": {"name": "服務 %d 位客戶", "name_en": "Serve %d customers", "goal": 40, "xp": 40, "stat": "served"},
+	"stars": {"name": "累積 %d 顆星", "name_en": "Earn %d stars", "goal": 8, "xp": 50, "stat": "stars"},
+	"three_star": {"name": "拿到 %d 次三星", "name_en": "Get 3 stars %d times", "goal": 2, "xp": 50, "stat": "three_stars"},
 	"rewrites": {"name": "改寫現實 %d 次", "name_en": "Rewrite reality %d times", "goal": 2, "xp": 50, "stat": "rewrites"},
-	"combo": {"name": "單回合連續處理 %d 張", "name_en": "Play %d cards in one turn", "goal": 5, "xp": 50, "stat": "max_chain", "max": true},
-	"big_hit": {"name": "一擊造成 %d 以上傷害", "name_en": "Deal %d+ damage in one hit", "goal": 20, "xp": 50, "stat": "max_hit", "max": true},
-	"elite": {"name": "打倒 %d 個精英", "name_en": "Defeat %d elite", "goal": 1, "xp": 60, "stat": "elites"},
-	"damage": {"name": "累積造成 %d 傷害", "name_en": "Deal %d total damage", "goal": 400, "xp": 40, "stat": "damage"},
-	"floor": {"name": "單次值班抵達第 %d 層", "name_en": "Reach floor %d in one shift", "goal": 8, "xp": 60, "stat": "floor", "max": true},
+	"combo": {"name": "連段達到 %d", "name_en": "Reach a %d combo", "goal": 15, "xp": 50, "stat": "max_combo", "max": true},
+	"big_serve": {"name": "單一客戶拿到 %d 分", "name_en": "Score %d on one customer", "goal": 300, "xp": 50, "stat": "best_customer", "max": true},
+	"elite": {"name": "完成 %d 場 VIP 班", "name_en": "Clear %d VIP shift", "goal": 1, "xp": 60, "stat": "elites"},
+	"score": {"name": "累積 %d 業績分", "name_en": "Earn %d total score", "goal": 10000, "xp": 40, "stat": "score"},
+	"floor": {"name": "單次值班抵達第 %d 層", "name_en": "Reach floor %d in one run", "goal": 8, "xp": 60, "stat": "floor", "max": true},
 }
 
 ## Daily-challenge rule twists: one per day.
 const TWISTS := {
-	"glitchy": {"name": "現實不穩", "name_en": "Unstable Reality", "desc": "每場戰鬥開始崩壞 +40。", "desc_en": "Every battle starts with 40 Glitch.", "relic": "glitch_crystal"},
+	"glitchy": {"name": "現實不穩", "name_en": "Unstable Reality", "desc": "開局帶著故障水晶（每班崩壞從 40 開始）。", "desc_en": "Start with the Glitch Crystal.", "perk": "glitch_crystal"},
 	"rich": {"name": "年終發放日", "name_en": "Bonus Day", "desc": "開局多 150 薪資，商店盡情買。", "desc_en": "Start with +150 Pay.", "gold": 150},
-	"drink": {"name": "通宵加班", "name_en": "All-Nighter", "desc": "開局帶著提神飲料（每回合 +1 能量、-2 生命）。", "desc_en": "Start with the Energy Drink.", "relic": "energy_drink"},
-	"combo": {"name": "連段日", "name_en": "Combo Day", "desc": "開局帶著連段徽章（連續處理提早觸發）。", "desc_en": "Start with the Combo Badge.", "relic": "combo_badge"},
+	"drink": {"name": "通宵加班", "name_en": "All-Nighter", "desc": "開局帶著提神飲料（冷卻 -40%，每班 -4 理智）。", "desc_en": "Start with the Energy Drink.", "perk": "energy_drink"},
+	"combo": {"name": "連段日", "name_en": "Combo Day", "desc": "開局帶著連段徽章（連段倍率成長更快）。", "desc_en": "Start with the Combo Badge.", "perk": "combo_badge"},
 }
 
 static func today() -> String:
@@ -45,7 +46,11 @@ static func ensure(meta: Dictionary, date: String = "") -> Dictionary:
 	if date == "":
 		date = today()
 	var d: Dictionary = meta.get("daily", {})
-	if d.get("date", "") != date:
+	var stale := false
+	for m in d.get("missions", []):
+		if not MISSIONS.has(m.get("id", "")):
+			stale = true   # saved by an older version with different missions
+	if d.get("date", "") != date or stale:
 		var ms := []
 		for id in missions_for(date):
 			ms.append({"id": id, "prog": 0, "claimed": false})

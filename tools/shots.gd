@@ -3,11 +3,12 @@ extends SceneTree
 ##   SHOT_W=375 SHOT_H=812 SHOT_DIR=/tmp/shots godot --path . -s res://tools/shots.gd
 ## Window size = CSS pixels of the target device, so the PNGs show true on-screen text size.
 
+const Bot = preload("res://src/core/desk_bot.gd")
+
 var step := 0
 var wait := 1.0
 var main: Node
 var out := ""
-var drafted := false
 
 func _initialize() -> void:
 	out = OS.get_environment("SHOT_DIR")
@@ -26,8 +27,30 @@ func _shot(name: String) -> void:
 	img.save_png(out.path_join("%02d_%s.png" % [step, name]))
 	print("shot ", name)
 
+func _clear_overlays() -> void:
+	for c in main.overlay_layer.get_children():
+		c.queue_free()
+
+## Let the bot play the live desk for `secs` seconds of game time (fast-forward).
+func _bot_play(ds, secs: float) -> void:
+	var r = load("res://src/core/rng.gd").new(4)
+	var t := 0.0
+	var wait_t := 0.0
+	while t < secs and ds.sh.phase == "play":
+		ds.sh.tick(0.05)
+		t += 0.05
+		wait_t -= 0.05
+		if wait_t <= 0.0:
+			wait_t = 0.42
+			Bot._act(ds.sh, r, 0.04)
+	var keep := []
+	for e in ds.sh.events:
+		if e["type"] in ["end", "rewrite"]:
+			keep.append(e)
+	ds.sh.events = keep
+
 func _process(delta: float) -> bool:
-	if Time.get_ticks_msec() > 50000:
+	if Time.get_ticks_msec() > 70000:
 		print("shots: timeout")
 		quit(1)
 		return true
@@ -36,113 +59,145 @@ func _process(delta: float) -> bool:
 		return false
 	wait = 0.8
 	var G = root.get_node("Game")
-	if step == 1 and not drafted:
-		drafted = true
-		_shot("draft")
-		G.meta["tutorial_done"] = false
-		main.current._start()
-		wait = 1.2
-		return false
 	match step:
 		0:
 			_shot("title")
 			G.goto("draft", {"seed": 4242})
 		1:
-			_shot("intro")
-			for c in main.overlay_layer.get_children():
-				c.queue_free()
+			_shot("draft")
+			G.new_run(4242, "enforce")
+			G.run.data["intro_seen"] = true
+			G.resume_run()
 		2:
 			_shot("map")
 			G.enter_node(G.run.available_nodes()[0])
-			wait = 1.5
-		3:
-			_shot("battle")
-			var bs = main.current
-			if bs.has_method("_select") and bs.b.hand.size() > 0:
-				bs._select(0)
-			wait = 0.8
-		4:
-			_shot("battle_selected")
-			var bs = main.current
-			for i in 3:
-				if bs.b.phase != "player":
-					break
-				for j in bs.b.hand.size():
-					if bs.b.play_block_reason(j) == "":
-						bs.selected_idx = -1
-						bs.busy = false
-						bs._play(j, bs.b.living_enemies()[0]["uid"])
-						break
-			wait = float(OS.get_environment("SHOT_COMBO_WAIT")) if OS.get_environment("SHOT_COMBO_WAIT") != "" else 2.0
-		5:
-			_shot("battle_after")
-			var bs = main.current
-			for e in bs.b.enemies:
-				e["hp"] = 1
-			bs.selected_idx = -1
-			bs.busy = false
-			for j in bs.b.hand.size():
-				if bs.b.play_block_reason(j) == "" and bs.b.card_def(bs.b.hand[j]).get("target", "") == "enemy":
-					bs._play(j, bs.b.living_enemies()[0]["uid"])
-					break
-			wait = 0.45
-		6:
-			_shot("enemy_closed")
-			var bs = main.current
-			if main.current_name == "battle":
-				for e in bs.b.enemies:
-					if e["alive"]:
-						bs.b.deal_damage(e, 999, "test")
-				bs.b._check_end()
-				bs.busy = false
-				bs._post_action_checks()
-			wait = 2.5
-		7:
-			_shot("reward")
-			G.node_done()
 			wait = 1.0
+		3:
+			_shot("desk_intro")
+			var ds = main.current
+			ds._close_modal()
+			ds._state = "play"
+			_bot_play(ds, 14.0)
+			wait = 0.5
+		4:
+			_shot("desk_play")
+			var ds = main.current
+			_bot_play(ds, 6.0)
+			var c = ds.sh.find(ds.sh.selected)
+			if c != null:
+				ds._on_tool("reboot" if not c["needs"].has("reboot") else "transfer")
+			wait = 0.15
+		5:
+			_shot("desk_action")
+			var ds = main.current
+			ds.sh._add_glitch(100.0 - ds.sh.glitch)
+			ds.sh.tick(0.01)
+			wait = 0.6
+		6:
+			_shot("desk_rewrite")
+			var ds = main.current
+			ds._close_modal()
+			ds.sh.choose_rewrite(ds.sh.rewrite_choices[0])
+			_bot_play(ds, 40.0)
+			ds.sh.t = ds.sh.duration
+			ds.sh.tick(0.01)
+			wait = 2.6
+		7:
+			_shot("desk_end")
+			main.current._close_modal()
+			G.finish_shift()
+			wait = 0.8
 		8:
+			_shot("reward")
+			main.current._done()
+		9:
 			_shot("map2")
 			G.goto("shop", {"key": G.run.available_nodes()[0]})
-		9:
+		10:
 			_shot("shop")
 			G.goto("rest", {"key": "x"})
-		10:
+		11:
 			_shot("rest")
 			G.goto("event", {"key": G.run.available_nodes()[0], "type": "event"})
-		11:
-			_shot("event")
-			main.open_settings()
 		12:
-			_shot("settings")
-			main.open_settings()
+			_shot("event")
+			# A later floor with an elite VIP courier.
+			G.run.data["floor"] = 6
+			G.shift = G.run.make_shift(G.run.available_nodes()[0])
+			G.shift.kind = "elite"
+			G.shift._schedule = [[0.5, "courier"]]
+			G.goto("desk")
+			wait = 0.6
+		13:
+			var ds = main.current
+			ds._close_modal()
+			ds._state = "play"
+			_bot_play(ds, 1.2)
+			wait = 0.5
+		14:
+			_shot("desk_vip")
+			main.current._show_help()
+			wait = 0.5
+		15:
+			_shot("desk_help")
+			_clear_overlays()
 			var M = load("res://src/data/meta.gd")
 			var rows: Array = M.run_xp(G.run.data)
 			G.last_xp = {"rows": rows, "before": 80, "after": 80 + M.total(rows) + 40}
+			G.shift = null
 			G.goto("result", {"victory": false})
 			wait = 3.0
-		13:
-			_shot("result")
-			for c in main.overlay_layer.get_children():
-				c.queue_free()
-			G.goto("title")
-			main.current._handbook()
-		14:
-			_shot("handbook")
-			for c in main.overlay_layer.get_children():
-				c.queue_free()
-			G.new_run(4242, "negotiate")
-			var rw := {"gold": 30, "complaint_gold": 0, "cards": G.run.card_choices(load("res://src/core/rng.gd").new(3), "elite"), "relic": "",
-				"relic_choices": G.run.relic_choices_for(load("res://src/core/rng.gd").new(3), 3), "healed": 0}
-			G.run.data["pending_rewards"] = rw
-			G.mission_news = [G.Daily.ensure(G.meta)["missions"][0]["id"]]
-			G.goto("reward", {"rewards": rw})
-		15:
-			_shot("relic_choice")
-			G.goto("title")
 		16:
-			main.current._daily_panel()
+			_shot("result")
+			_clear_overlays()
+			G.start_training()
+			wait = 1.0
 		17:
+			_shot("train0")
+			main.current._tr_next()
+			wait = 0.8
+		18:
+			_shot("train1")
+			main.current._on_tool("stamp")
+			wait = 0.8
+		19:
+			_shot("train2")
+			main.current._tr_next()
+			wait = 0.8
+		20:
+			_shot("train3")
+			var ds = main.current
+			ds._on_window(2)
+			ds._drain_events()
+			for t in ["stamp", "form", "coffee"]:
+				ds._on_tool(t)
+				ds._drain_events()
+			wait = 0.8
+		21:
+			_shot("train6")
+			main.current._tr_next()
+			wait = 0.8
+		22:
+			_shot("train7")
+			main.current._tr_next()
+			_clear_overlays()
+			var ds = main.current
+			for t in ["coffee", "stamp", "form"]:
+				ds._on_tool(t)
+				ds._drain_events()
+			wait = 0.8
+		23:
+			_shot("train9")
+			main.current._tr_next()
+			wait = 0.8
+		24:
+			_shot("train_rewrite")
+			G.finish_training(false)
+			_clear_overlays()
+			G.goto("title")
+		25:
+			main.current._daily_panel()
+		26:
 			_shot("daily")
 			quit()
 	step += 1

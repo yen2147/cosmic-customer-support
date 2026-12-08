@@ -59,7 +59,9 @@ func _draw() -> void:
 	draw_string(f, Vector2(w - 10 - tier_w, 18), tier_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, BAND_COLORS[tr].lightened(0.2))
 	var rw := ("改寫 %d/%d" % [rewrites, max_rewrites]) if Loc.lang != "en" else ("Rewrites %d/%d" % [rewrites, max_rewrites])
 	var rw_w := f.get_string_size(rw, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	draw_string(f, Vector2(w * 0.5 - rw_w * 0.5, 18), rw, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.C_DIM)
+	var title_w := f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	if title_w + rw_w + tier_w + 40.0 < w:
+		draw_string(f, Vector2(maxf(w * 0.5 - rw_w * 0.5, 18.0 + title_w), 18), rw, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.C_DIM)
 	draw_rect(bar.grow(3), UI.C_EDGE)
 	draw_rect(bar, Color("1a1530"))
 	var bounds := [0, 30, 60, 90, 100]
@@ -90,15 +92,15 @@ func _draw() -> void:
 	var nxt := ""
 	var en := Loc.lang == "en"
 	if target < 30:
-		nxt = "Purple cards raise it · at 30: ★ cards get stronger" if en else "紫色卡會讓它上升 · 到 30：★ 卡變強"
+		nxt = "Mistakes & time raise it · at 30: buttons shuffle" if en else "失誤和時間會讓它上升 · 到 30：按鈕位置打亂"
 	elif target < 60:
-		nxt = "★ cards boosted · at 60: draw +1 (enemies +1 dmg)" if en else "★ 卡加成中 · 到 60：每回合多抽 1（敵人攻擊 +1）"
+		nxt = "At 60: score ×1.5 (customers get impatient)" if en else "到 60：分數 ×1.5（客戶比較沒耐心）"
 	elif target < 90:
-		nxt = "Draw +1 · at 90: Exploit costs -1, 100 = REWRITE" if en else "多抽 1 中 · 到 90：紫卡費用 -1，滿 100 改寫規則"
+		nxt = "Score ×1.5 · at 90: ×2 · at 100: REWRITE" if en else "分數 ×1.5 中 · 到 90：×2 · 滿 100：改寫規則"
 	elif rewrites < max_rewrites:
-		nxt = "Hit 100 to rewrite a law of physics! (−3 HP/turn)" if en else "滿 100 就能改寫宇宙規則！（每回合 -3 血）"
+		nxt = "Score ×2 · hit 100 to rewrite a law of the universe!" if en else "分數 ×2 · 滿 100 就能改寫宇宙規則！"
 	else:
-		nxt = "Rewrite limit reached this battle" if en else "本場改寫次數已用完"
+		nxt = "No rewrites left this shift · score ×2" if en else "本班改寫已用完 · 分數 ×2 中"
 	draw_string(f, Vector2(10, 66), nxt, HORIZONTAL_ALIGNMENT_LEFT, w - 20, 14, UI.C_DIM)
 	_draw_marker(bar)
 

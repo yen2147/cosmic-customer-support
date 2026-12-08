@@ -47,7 +47,7 @@ func build() -> void:
 		vb.add_child(p)
 	if not r.is_empty():
 		var s: Dictionary = r["stats"]
-		var line := ("Peak Glitch %d · Damage %d · Deck %d · Seed %d" if en else "最高崩壞 %d · 總傷害 %d · 牌組 %d 張 · 種子 %d") % [int(s["max_glitch"]), int(s["damage"]), r["deck"].size(), int(r["seed"])]
+		var line := ("Served %d · Best combo %d · Total score %d · Perks %d · Seed %d" if en else "服務 %d 位 · 最高連段 %d · 總業績 %d · 小物 %d 個 · 種子 %d") % [int(s.get("served", 0)), int(s.get("max_combo", 0)), int(s.get("score", 0)), r["perks"].size(), int(r["seed"])]
 		var l := UI.wrap_label(line, 15, UI.C_DIM)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(l)

@@ -8,14 +8,14 @@ const Meta = preload("res://src/data/meta.gd")
 const Daily = preload("res://src/data/daily.gd")
 
 const META_VERSION := 1
-const VERSION := "0.4.0"
+const VERSION := "0.5.0"
 
 var run = null
 var meta: Dictionary = {}
 var settings: Dictionary = {}
 var main: Node = null
-var battle = null
-var battle_key := ""
+var shift = null
+var shift_key := ""
 var pending_rewards: Dictionary = {}
 
 func _ready() -> void:
@@ -88,8 +88,8 @@ func new_run(seed_value: int = -1, track: String = "", overtime: bool = false, c
 		var tw: Dictionary = Daily.TWISTS[challenge["twist"]]
 		run.data["challenge"] = challenge["date"]
 		run.data["twist"] = challenge["twist"]
-		if tw.has("relic"):
-			run.take_relic(tw["relic"])
+		if tw.has("perk"):
+			run.add_perk(tw["perk"])
 		run.data["gold"] = int(run.data["gold"]) + int(tw.get("gold", 0))
 
 func start_daily_challenge() -> void:
@@ -133,7 +133,7 @@ func abandon_run() -> void:
 	if run != null:
 		end_run(false)
 	run = null
-	battle = null
+	shift = null
 
 func goto(screen: String, params: Dictionary = {}) -> void:
 	if main != null:
@@ -163,7 +163,7 @@ func enter_node(key: String) -> void:
 	save_run()
 	match n["type"]:
 		"battle", "elite", "boss":
-			start_battle(key)
+			start_shift(key)
 		"shop":
 			goto("shop", {"key": key})
 		"rest":
@@ -171,29 +171,22 @@ func enter_node(key: String) -> void:
 		"event", "special":
 			goto("event", {"key": key, "type": n["type"]})
 
-## 新人訓練: a scripted 2-turn battle that teaches attack, block, end turn and glitch by doing.
+## 新人訓練: a scripted practice shift that teaches select → tool, combos, patience and glitch by doing.
 var training := false
-const TRAINING_DECK := ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm",
-	"system_error", "coffee_splash", "coffee_splash", "coffee_splash", "please_calm"]
 
 func training_done() -> bool:
 	return bool(meta.get("training_done", false))
 
 func start_training() -> void:
-	var Battle = load("res://src/core/battle.gd")
-	var deck := []
-	for id in TRAINING_DECK:
-		deck.append({"id": id, "up": false})
-	battle = Battle.new()
-	battle.setup(deck, ["trainee"], 1, {"hp": 60, "max_hp": 60, "relics": [], "no_shuffle": true})
-	battle.start()
-	battle_key = "training"
+	var Shift = load("res://src/core/shift.gd")
+	shift = Shift.new({"kind": "training", "floor": 1, "seed": 1, "hp": 60, "max_hp": 60, "manual_spawn": true})
+	shift_key = "training"
 	training = true
-	goto("battle", {"training": true})
+	goto("desk", {"training": true})
 
 func finish_training(completed: bool) -> void:
 	training = false
-	battle = null
+	shift = null
 	meta["training_done"] = true
 	meta["tutorial_done"] = true
 	if completed:
@@ -201,23 +194,24 @@ func finish_training(completed: bool) -> void:
 	save_meta()
 	goto("draft", {"after_training": completed})
 
-func start_battle(key: String) -> void:
-	battle_key = key
-	battle = run.make_battle(key)
-	battle.start()
-	goto("battle")
+func start_shift(key: String) -> void:
+	shift_key = key
+	shift = run.make_shift(key)
+	goto("desk")
 
-func finish_battle() -> void:
+func finish_shift() -> void:
 	var elite_before := int(run.data["stats"]["elites"])
-	var rewards: Dictionary = run.finish_battle(battle, battle_key)
-	var won: bool = battle.phase == "won"
-	var bs: Dictionary = battle.stats
-	mission_news += Daily.add_progress(meta, {"battles": 1 if won else 0, "complaints": int(bs["complaints"]), "rewrites": int(bs["rewrites"]),
-		"max_chain": int(bs.get("max_chain", 0)), "max_hit": int(bs.get("max_hit", 0)), "damage": int(bs["damage_dealt"]),
-		"elites": int(run.data["stats"]["elites"]) - elite_before, "floor": int(run.data["floor"])})
+	var rew_before := int(run.data["stats"]["rewrites"])
+	var rewards: Dictionary = run.finish_shift(shift, shift_key)
+	var res: Dictionary = shift.result
+	var won := not rewards.is_empty()
+	mission_news += Daily.add_progress(meta, {"served": int(res.get("served", 0)), "stars": int(res.get("stars", 0)),
+		"three_stars": 1 if int(res.get("stars", 0)) >= 3 else 0, "rewrites": int(run.data["stats"]["rewrites"]) - rew_before,
+		"max_combo": int(res.get("max_combo", 0)), "best_customer": int(res.get("best_customer", 0)),
+		"elites": int(run.data["stats"]["elites"]) - elite_before, "score": int(res.get("score", 0)), "floor": int(run.data["floor"])})
 	save_meta()
-	var was_boss: bool = run.is_boss_node(battle_key)
-	battle = null
+	var was_boss: bool = run.is_boss_node(shift_key)
+	shift = null
 	if not won:
 		end_run(false)
 		goto("result", {"victory": false})

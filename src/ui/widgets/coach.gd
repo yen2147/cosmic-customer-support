@@ -20,7 +20,7 @@ func _ready() -> void:
 	z_index = 120
 
 ## target: global point to point at. button: "" = wait for the player to act.
-func show_step(text: String, target: Vector2, button: String, step_no: int, steps: int, below: bool) -> void:
+func show_step(text: String, target: Vector2, button: String, step_no: int, steps: int, below: bool, box_y: float = -1.0) -> void:
 	for c in get_children():
 		c.queue_free()
 	var view := get_viewport_rect().size
@@ -78,6 +78,8 @@ func show_step(text: String, target: Vector2, button: String, step_no: int, step
 	var h := _box.get_combined_minimum_size().y
 	_box.size = Vector2(w, h)
 	var y := target.y + 58 if below else target.y - 58 - h
+	if box_y >= 0.0:
+		y = box_y
 	_box.position.y = clampf(y, 8.0, view.y - h - 8.0)
 	_box.modulate.a = 0.0
 	create_tween().tween_property(_box, "modulate:a", 1.0, 0.18)
