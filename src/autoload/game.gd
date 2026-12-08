@@ -23,6 +23,8 @@ func _ready() -> void:
 	# Window / browser-tab title. (project config/name is kept from earlier builds so existing
 	# save folders keep working.)
 	DisplayServer.window_set_title("夢境守望者：巨夢來襲 · Dream Warden")
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("document.title = '夢境守望者：巨夢來襲 · Dream Warden'", true)
 	settings = {"master": 0.8, "music": 0.8, "sfx": 0.85, "mute": false, "lang": _default_lang(), "ui_scale": 1.0, "fullscreen": false, "fast": false, "settings_v": 2}
 	var s := Save.read_json(Save.SETTINGS_PATH)
 	for k in s.keys():
