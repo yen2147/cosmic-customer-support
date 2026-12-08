@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/office.ogg-3863d0b13f5b24acfbd3bbee7d978535.o
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

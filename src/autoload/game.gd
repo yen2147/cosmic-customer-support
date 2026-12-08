@@ -6,7 +6,7 @@ const Save = preload("res://src/core/save_system.gd")
 const Loc = preload("res://src/data/loc.gd")
 
 const META_VERSION := 1
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 
 var run = null
 var meta: Dictionary = {}
@@ -18,10 +18,16 @@ var pending_rewards: Dictionary = {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	settings = {"master": 0.8, "music": 0.55, "sfx": 0.8, "mute": false, "lang": _default_lang(), "ui_scale": 1.0, "fullscreen": false, "fast": false}
+	settings = {"master": 0.8, "music": 0.8, "sfx": 0.85, "mute": false, "lang": _default_lang(), "ui_scale": 1.0, "fullscreen": false, "fast": false, "settings_v": 2}
 	var s := Save.read_json(Save.SETTINGS_PATH)
 	for k in s.keys():
 		settings[k] = s[k]
+	if int(settings.get("settings_v", 1)) < 2:
+		# v0.2: louder defaults and a new base resolution (old UI scale no longer meant the same).
+		settings["music"] = maxf(float(settings["music"]), 0.8)
+		settings["sfx"] = maxf(float(settings["sfx"]), 0.85)
+		settings["ui_scale"] = 1.0
+		settings["settings_v"] = 2
 	meta = {"version": META_VERSION, "flags": {}, "clues": 0, "runs": 0, "wins": 0, "best_floor": 0, "intro_seen": false}
 	var m := Save.read_json(Save.META_PATH)
 	if int(m.get("version", 0)) == META_VERSION:

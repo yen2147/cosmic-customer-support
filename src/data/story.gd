@@ -17,18 +17,12 @@ const SPEAKERS := {
 
 const SCENES := {
 	"intro": [
-		["system", "neutral", "【全宇宙公告】近期系統偶有異常，請同仁保持正常作業。造成不便，敬請見諒。", "[ALL-UNIVERSE NOTICE] The system is experiencing occasional anomalies. Please continue working normally. We apologize for any inconvenience."],
-		["xiaoyin", "happy", "喀喀……啊！新同事！你好你好，我是小印，這層樓的印表機！雖然常常卡紙！", "Ka-chk... oh! A new coworker! Hi hi, I'm Lil' Print, this floor's printer! I jam a lot!"],
-		["player", "neutral", "……你好。請問這裡是？", "...Hello. Where am I?"],
-		["xiaoyin", "neutral", "宇宙服務管理局，時間管理部！太陽升起、星期一、遲到，全部歸我們管喔。", "Universal Service Authority, Department of Time Management! Sunrises, Mondays, being late — all ours."],
-		["wang", "neutral", "你就是新來的？識別證拿出來。", "You're the new hire? Badge."],
-		["wang", "shock", "……「員工資料不存在，但已完成到職程序」？", "...\"Employee record not found. Onboarding complete\"?"],
-		["wang", "neutral", "算了。系統說你存在，你就存在。KPI 也是。", "Whatever. If the system says you exist, you exist. Same goes for KPIs."],
-		["wang", "angry", "所有積壓了幾十億年的客訴剛剛同時重新開啟。星期一拒絕結束。去處理。", "Every complaint backlogged for billions of years just reopened at once. Monday refuses to end. Go handle it."],
-		["xiaoyin", "happy", "小提示！用卡牌處理案件。注意上面的「現實崩壞指數」——崩壞越高，某些卡越強，但現實也越危險喔！", "Tip! Handle cases with cards. Watch the REALITY GLITCH meter — higher glitch powers up some cards, but reality gets dangerous!"],
-		["xiaoyin", "neutral", "崩壞到 100 的話……現實會重寫。你可以選一條新的宇宙規則。很酷吧？好像不應該很酷。", "If it hits 100... reality rewrites. You get to pick a new law of the universe. Cool, right? It probably shouldn't be cool."],
-		["xiaoyin", "neutral", "還有，每個客訴者都有「案件訴求」。滿足它，他們會暫時冷靜下來，還有獎金！", "Also, every complainant has a COMPLAINT. Satisfy it and they calm down for a bit — plus bonus pay!"],
-		["player", "neutral", "（我的案件清單最上面，有一筆奇怪的紀錄：案件 000000。處理人員：無名員工。）", "(At the top of my case list is a strange entry: Case 000000. Handler: Nameless Employee.)"],
+		["system", "neutral", "【全宇宙公告】宇宙的規則出了點小問題。請同仁保持正常作業。", "[ALL-UNIVERSE NOTICE] The rules of the universe have a minor issue. Please keep working normally."],
+		["xiaoyin", "happy", "喀喀！新同事你好！我是印表機小印。這裡是宇宙客服中心，負責處理全宇宙的客訴！", "Ka-chk! Hi, new coworker! I'm Lil' Print, the printer. This is Cosmic Customer Support. We handle the whole universe's complaints!"],
+		["wang", "shock", "你就是新人？……「員工資料不存在，但已完成到職」？算了，系統說你存在就存在。", "You're the new hire? ...\"Employee record not found, onboarding complete\"? Whatever. If the system says you exist, you exist."],
+		["wang", "angry", "幾十億年的客訴剛剛全部重開，星期一還拒絕結束。拿著這疊卡牌，去處理。", "Billions of years of complaints just reopened, and Monday refuses to end. Take these cards. Go handle it."],
+		["xiaoyin", "happy", "別怕，第一場我會在旁邊一步一步教你！", "Don't worry, I'll walk you through the first one step by step!"],
+		["player", "neutral", "（我的案件清單最上面，有一筆奇怪的紀錄：案件 000000。處理人員：我。）", "(At the top of my case list is a strange entry: Case 000000. Handler: me.)"],
 	],
 	"boss_pre": [
 		["monday", "angry", "又是你。上一個星期一也是你。下一個星期一，還是你。", "You again. Last Monday it was you. Next Monday, still you."],

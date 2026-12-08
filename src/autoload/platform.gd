@@ -31,7 +31,9 @@ func _on_resize(force: bool = false) -> void:
 	if win.x <= 0 or win.y <= 0:
 		return
 	var ls := float(win.x) > float(win.y) * 1.05
-	var base := Vector2(1280, 720) if ls else Vector2(720, 1280)
+	# Logical resolution. Smaller = everything bigger on screen. Portrait 540 wide keeps text
+	# readable on a 375pt phone (~0.7x); landscape 1120 wide reads well on laptops.
+	var base := Vector2(1120, 630) if ls else Vector2(540, 960)
 	base /= ui_scale
 	get_tree().root.content_scale_size = Vector2i(int(base.x), int(base.y))
 	_update_safe_area(win, base)

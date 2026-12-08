@@ -57,9 +57,9 @@ func _build() -> void:
 		_intent_box = HBoxContainer.new()
 		_intent_box.alignment = BoxContainer.ALIGNMENT_CENTER
 		_intent_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_intent_icon = UI.icon("i_attack", 3.0)
+		_intent_icon = UI.icon("i_attack", 3.5)
 		_intent_box.add_child(_intent_icon)
-		_intent_label = UI.label("", 22, Color.WHITE)
+		_intent_label = UI.label("", 26, Color.WHITE)
 		_intent_label.add_theme_color_override("font_outline_color", UI.C_EDGE)
 		_intent_label.add_theme_constant_override("outline_size", 6)
 		_intent_box.add_child(_intent_label)
@@ -89,7 +89,7 @@ func _build() -> void:
 	if not is_player and data["def"].has("complaint"):
 		_complaint_btn = Button.new()
 		_complaint_btn.text = "!"
-		_complaint_btn.add_theme_font_size_override("font_size", 20)
+		_complaint_btn.add_theme_font_size_override("font_size", 18)
 		for st in ["normal", "hover", "pressed", "focus"]:
 			var sb := UI.button_box(st, Color("e8a23a"))
 			sb.content_margin_left = 8
@@ -97,13 +97,15 @@ func _build() -> void:
 			sb.content_margin_top = 2
 			sb.content_margin_bottom = 4
 			_complaint_btn.add_theme_stylebox_override(st, sb)
-		_complaint_btn.position = Vector2(sprite_holder.custom_minimum_size.x - 18, -6)
+		_complaint_btn.position = Vector2(sprite_holder.custom_minimum_size.x - 30, -10)
 		_complaint_btn.focus_mode = Control.FOCUS_NONE
 		_complaint_btn.pressed.connect(func(): complaint_tapped.emit(self))
 		sprite_holder.add_child(_complaint_btn)
 	vb.add_child(sprite_holder)
 
-	var name_l := UI.label(Loc.pick(data["def"], "name") if not is_player else "", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	var name_l := UI.label(Loc.pick(data["def"], "name") if not is_player else "", 17, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	name_l.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	name_l.add_theme_constant_override("outline_size", 5)
 	if not is_player:
 		vb.add_child(name_l)
 
@@ -121,10 +123,10 @@ func _build() -> void:
 	_block_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_row.add_child(_block_badge)
 	_hp_bar = Control.new()
-	_hp_bar.custom_minimum_size = Vector2(maxf(110.0, minf(180.0, sprite_holder.custom_minimum_size.x)), 22)
+	_hp_bar.custom_minimum_size = Vector2(maxf(110.0, minf(180.0, sprite_holder.custom_minimum_size.x)), 26)
 	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar.draw.connect(_draw_hp)
-	_hp_label = UI.label("", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_hp_label = UI.label("", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_hp_label.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	_hp_label.add_theme_constant_override("outline_size", 5)
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -177,11 +179,11 @@ func refresh() -> void:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 1)
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hb.add_child(UI.icon(Loc.STATUS[s]["icon"], 2.5))
+		hb.add_child(UI.icon(Loc.STATUS[s]["icon"], 3.0))
 		var good: bool = Loc.STATUS[s]["good"]
 		if s == "strength" and int(sts[s]) < 0:
 			good = false
-		var l := UI.label(str(sts[s]), 15, UI.C_GOOD if good else UI.C_WARN)
+		var l := UI.label(str(sts[s]), 18, UI.C_GOOD if good else UI.C_WARN)
 		l.add_theme_color_override("font_outline_color", UI.C_EDGE)
 		l.add_theme_constant_override("outline_size", 4)
 		hb.add_child(l)
@@ -189,7 +191,7 @@ func refresh() -> void:
 	if not is_player:
 		_refresh_intent()
 		if _complaint_btn != null:
-			_complaint_btn.text = "○" if data["complaint_done"] else "!"
+			_complaint_btn.text = ("○ OK" if Loc.lang == "en" else "○ 已受理") if data["complaint_done"] else ("! Wants" if Loc.lang == "en" else "! 訴求")
 			_complaint_btn.modulate = Color(0.6, 1, 0.6) if data["complaint_done"] else Color.WHITE
 	_target_marker.visible = targeted or targetable
 	_target_marker.modulate = Color(1, 1, 1, 1) if targeted else Color(1, 1, 1, 0.45)
@@ -259,8 +261,28 @@ func lunge() -> void:
 	tw.tween_property(_sprite, "position", p0, 0.16)
 
 func die() -> void:
+	# A big red "CASE CLOSED" stamp so it's obvious the enemy was dealt with, not just gone.
+	if _intent_box != null:
+		_intent_box.visible = false
+	if _complaint_btn != null:
+		_complaint_btn.visible = false
+	var stamp := UI.label("CLOSED" if Loc.lang == "en" else "結案", 44, Color("ff4a5a"), HORIZONTAL_ALIGNMENT_CENTER)
+	stamp.add_theme_color_override("font_outline_color", Color("2a0008"))
+	stamp.add_theme_constant_override("outline_size", 10)
+	stamp.size = Vector2(_sprite.size.x + 40, 60)
+	stamp.position = _sprite.position + Vector2(-20, _sprite.size.y / 2.0 - 30)
+	stamp.pivot_offset = stamp.size / 2.0
+	stamp.rotation = -0.22
+	stamp.scale = Vector2(2.4, 2.4)
+	stamp.modulate.a = 0.0
+	_sprite.get_parent().add_child(stamp)
 	var tw := create_tween()
-	tw.tween_property(self, "modulate", Color(1, 0.3, 0.3, 0), 0.5)
+	tw.set_parallel(true)
+	tw.tween_property(stamp, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(stamp, "modulate:a", 1.0, 0.1)
+	tw.tween_property(_sprite, "modulate", Color(0.45, 0.42, 0.55, 1), 0.2)
+	tw.chain().tween_interval(0.75)
+	tw.chain().tween_property(self, "modulate", Color(1, 1, 1, 0), 0.4)
 
 func _process(delta: float) -> void:
 	_idle_t += delta

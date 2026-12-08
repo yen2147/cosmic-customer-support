@@ -24,6 +24,8 @@ var battle = null
 var target = null
 var home_pos := Vector2.ZERO
 var home_rot := 0.0
+## Compact = small hand card: big name + art + short summary ("傷害 6"). Full text on selection.
+var compact := false
 
 var _press_pos := Vector2.ZERO
 var _pressing := false
@@ -75,18 +77,24 @@ func _build() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(header)
 
-	_name_label = UI.label(Loc.pick(def, "name") + ("+" if def.get("upgraded", false) else ""), int(15 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	# Readability floors: on a phone the logical canvas is shrunk ~0.7x, so never go below these.
+	var portrait := not Platform.landscape
+	var name_fs := maxi(int(15 * k), 17) if compact else maxi(int(15 * k), 16 if portrait else 13)
+	_name_label = UI.label(Loc.pick(def, "name") + ("+" if def.get("upgraded", false) else ""), name_fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_name_label.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	_name_label.add_theme_constant_override("outline_size", maxi(2, int(4 * k)))
 	if def.get("upgraded", false):
 		_name_label.add_theme_color_override("font_color", Color("b8ffb0"))
 	_name_label.position = Vector2(24 * k, 6 * k)
 	_name_label.size = Vector2(w - 30 * k, 26 * k)
+	if compact:
+		_name_label.position = Vector2(22 * k, 4 * k)
+		_name_label.size = Vector2(w - 26 * k, 30 * k)
 	_name_label.clip_text = true
 	# Shrink long names until they fit the banner instead of clipping them.
-	var nfs := int(15 * k)
+	var nfs := name_fs
 	var nfont: Font = _name_label.get_theme_font("font")
-	while nfs > int(10 * k) and nfont.get_string_size(_name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > _name_label.size.x - 6 - 2 * maxi(2, int(4 * k)):
+	while nfs > (13 if compact else int(10 * k)) and nfont.get_string_size(_name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > _name_label.size.x - 6 - 2 * maxi(2, int(4 * k)):
 		nfs -= 1
 	_name_label.add_theme_font_size_override("font_size", nfs)
 	add_child(_name_label)
@@ -108,16 +116,21 @@ func _build() -> void:
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(art)
 
-	var type_l := UI.label(Loc.type_name(def.get("type", "junk")), int(11 * k), tcol.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
-	type_l.position = Vector2(0, 101 * k)
-	type_l.size = Vector2(w, 16 * k)
-	add_child(type_l)
+	if not compact:
+		var type_l := UI.label(Loc.type_name(def.get("type", "junk")), maxi(int(11 * k), 13 if portrait else 11), tcol.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
+		type_l.position = Vector2(0, 101 * k)
+		type_l.size = Vector2(w, 16 * k)
+		add_child(type_l)
 
-	_desc = UI.wrap_label("", int(12.5 * k), Color("2a2238"))
+	_desc = UI.wrap_label("", maxi(int(12.5 * k), 15 if portrait else 12) if not compact else 17, Color("2a2238"))
 	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_desc.position = Vector2(8 * k, 117 * k)
 	_desc.size = Vector2(w - 16 * k, h - 123 * k)
+	if compact:
+		_desc.position = Vector2(4, 102 * k)
+		_desc.size = Vector2(w - 8, h - 102 * k - 4)
+		_desc.add_theme_constant_override("line_spacing", -2)
 	_desc.clip_text = true
 	add_child(_desc)
 
@@ -126,9 +139,12 @@ func _build() -> void:
 	gem.add_theme_stylebox_override("panel", UI.flat(Color("2a1f4a"), 0, UI.C_EDGE, maxi(2, int(3 * k))))
 	gem.position = Vector2(-6 * k, -6 * k)
 	gem.size = Vector2(30 * k, 30 * k)
+	if compact:
+		gem.size = Vector2(34, 34)
+		gem.position = Vector2(-8, -8)
 	gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(gem)
-	_cost_label = UI.label("", int(20 * k), UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	_cost_label = UI.label("", int(20 * k) if not compact else 24, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	_cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_cost_label.position = gem.position
 	_cost_label.size = gem.size
@@ -138,7 +154,7 @@ func _build() -> void:
 func refresh() -> void:
 	if _desc == null:
 		return
-	_desc.text = Loc.card_text(def, battle, target)
+	_desc.text = Loc.card_summary(def, battle, target) if compact else Loc.card_text(def, battle, target)
 	var cost := int(def.get("cost", 0))
 	if battle != null and hand_index >= 0 and hand_index < battle.hand.size():
 		cost = battle.get_cost(battle.hand[hand_index])

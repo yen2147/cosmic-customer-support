@@ -9,6 +9,7 @@ const Rewrites = preload("res://src/core/rewrites.gd")
 const Cards = preload("res://src/data/cards.gd")
 const Story = preload("res://src/data/story.gd")
 const Enemies = preload("res://src/data/enemies.gd")
+const Coach = preload("res://src/ui/widgets/coach.gd")
 
 var b = null
 var busy := false
@@ -53,6 +54,13 @@ func build() -> void:
 		_show_rewrite.call_deferred()
 	elif b.is_over():
 		_post_action_checks.call_deferred()
+	if _coach != null and is_instance_valid(_coach):
+		_coach.queue_free()
+	_coach = null
+	if _tut < 0 and not Game.meta.get("tutorial_done", false) and not is_boss and b.turn <= 1:
+		_tut = 0
+	if _tut >= 0:
+		_tut_show.call_deferred()
 	if is_boss and not Game.run.data.get("boss_intro_seen", false):
 		Game.run.data["boss_intro_seen"] = true
 		Overlays.dialogue(overlay_parent(), Story.SCENES["boss_pre"], func(): pass)
@@ -60,51 +68,52 @@ func build() -> void:
 # ------------------------------------------------------------------ layout
 
 func _build_portrait() -> void:
-	_card_size = Vector2(134, 192)
+	var lw := Platform.logical_size().x - 24.0
+	var cw := clampf(lw / 4.1, 108.0, 140.0)
+	_card_size = Vector2(cw, roundf(cw * 1.42))
 	var vb := content_root(6)
 	vb.add_child(top_bar(int(b.player["hp"])))
 	glitch_meter = GlitchMeter.new()
 	glitch_meter.tapped.connect(_explain_glitch)
 	vb.add_child(glitch_meter)
 	rules_row = HFlowContainer.new()
-	rules_row.custom_minimum_size = Vector2(0, 30)
+	rules_row.custom_minimum_size = Vector2(0, 26)
 	vb.add_child(rules_row)
 	var enemy_area := HBoxContainer.new()
 	enemy_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	enemy_area.alignment = BoxContainer.ALIGNMENT_CENTER
-	enemy_area.add_theme_constant_override("separation", 6)
+	enemy_area.add_theme_constant_override("separation", 4)
 	vb.add_child(enemy_area)
-	_add_enemies(enemy_area, 4.0)
+	_add_enemies(enemy_area, 7.0)
 	var prow := HBoxContainer.new()
-	prow.add_theme_constant_override("separation", 10)
+	prow.add_theme_constant_override("separation", 8)
 	player_view = CombatantView.new()
-	player_view.setup(b.player, b, "player", 3.0)
-	player_view.custom_minimum_size = Vector2(170, 150)
+	player_view.setup(b.player, b, "player", 4.4)
+	player_view.custom_minimum_size = Vector2(150, 150)
 	prow.add_child(player_view)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side.alignment = BoxContainer.ALIGNMENT_END
-	side.add_child(UI.label(Loc.t("devices"), 14, UI.C_DIM))
 	devices_row = HBoxContainer.new()
-	devices_row.custom_minimum_size = Vector2(0, 52)
+	devices_row.custom_minimum_size = Vector2(0, 44)
 	devices_row.add_theme_constant_override("separation", 6)
 	side.add_child(devices_row)
-	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.85), 3)
-	info_panel.custom_minimum_size = Vector2(0, 74)
-	info_label = UI.wrap_label("", 15, UI.C_TEXT)
+	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.88), 3)
+	info_panel.custom_minimum_size = Vector2(0, 96)
+	info_label = UI.wrap_label("", 17, UI.C_TEXT)
 	info_panel.add_child(info_label)
 	side.add_child(info_panel)
 	prow.add_child(side)
 	vb.add_child(prow)
 	hand_area = Control.new()
-	hand_area.custom_minimum_size = Vector2(0, _card_size.y + 44)
+	hand_area.custom_minimum_size = Vector2(0, _card_size.y + 40)
 	hand_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hand_area.resized.connect(func(): _layout_hand(false))
 	vb.add_child(hand_area)
 	vb.add_child(_bottom_bar())
 
 func _build_landscape() -> void:
-	_card_size = Vector2(150, 214)
+	_card_size = Vector2(136, 194)
 	var vb := content_root(6)
 	vb.add_child(top_bar(int(b.player["hp"])))
 	var mid := HBoxContainer.new()
@@ -112,18 +121,22 @@ func _build_landscape() -> void:
 	mid.add_theme_constant_override("separation", 14)
 	vb.add_child(mid)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(300, 0)
+	left.custom_minimum_size = Vector2(320, 0)
 	left.add_theme_constant_override("separation", 6)
 	mid.add_child(left)
 	player_view = CombatantView.new()
-	player_view.setup(b.player, b, "player", 4.0)
+	player_view.setup(b.player, b, "player", 3.6)
 	player_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(player_view)
-	left.add_child(UI.label(Loc.t("devices"), 14, UI.C_DIM))
 	devices_row = HBoxContainer.new()
-	devices_row.custom_minimum_size = Vector2(0, 52)
+	devices_row.custom_minimum_size = Vector2(0, 44)
 	devices_row.add_theme_constant_override("separation", 6)
 	left.add_child(devices_row)
+	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.85), 3)
+	info_panel.custom_minimum_size = Vector2(0, 110)
+	info_label = UI.wrap_label("", 17, UI.C_TEXT)
+	info_panel.add_child(info_label)
+	left.add_child(info_panel)
 	var center := VBoxContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.add_theme_constant_override("separation", 6)
@@ -140,16 +153,11 @@ func _build_landscape() -> void:
 	enemy_area.add_theme_constant_override("separation", 24)
 	center.add_child(enemy_area)
 	_add_enemies(enemy_area, 4.5)
-	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.85), 3)
-	info_panel.custom_minimum_size = Vector2(0, 58)
-	info_label = UI.wrap_label("", 16, UI.C_TEXT)
-	info_panel.add_child(info_label)
-	center.add_child(info_panel)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 10)
 	vb.add_child(bottom)
 	var piles := _piles_box(true)
-	piles.custom_minimum_size = Vector2(170, 0)
+	piles.custom_minimum_size = Vector2(150, 0)
 	bottom.add_child(piles)
 	hand_area = Control.new()
 	hand_area.custom_minimum_size = Vector2(0, _card_size.y + 40)
@@ -159,9 +167,9 @@ func _build_landscape() -> void:
 	bottom.add_child(hand_area)
 	var endbox := VBoxContainer.new()
 	endbox.alignment = BoxContainer.ALIGNMENT_END
-	endbox.custom_minimum_size = Vector2(180, 0)
+	endbox.custom_minimum_size = Vector2(170, 0)
 	end_btn = UI.button(Loc.t("end_turn") + " (E)", _end_turn, 22, Color("7a3a2a"))
-	end_btn.custom_minimum_size = Vector2(170, 70)
+	end_btn.custom_minimum_size = Vector2(165, 70)
 	endbox.add_child(end_btn)
 	bottom.add_child(endbox)
 
@@ -174,12 +182,14 @@ func _add_enemies(area: HBoxContainer, scale_f: float) -> void:
 		if w > 30:
 			sc = scale_f * 0.95
 		if n >= 3:
-			sc = scale_f * 0.8
+			sc = scale_f * 0.72
+		elif n == 2 and not Platform.landscape:
+			sc = scale_f * 0.85
 		var v = CombatantView.new()
 		v.setup(e, b, spr, sc)
 		var sz := PixelArt.size_of(spr)
-		v.custom_minimum_size = Vector2(maxf(sz.x * sc, 150.0 if n < 3 else 120.0), sz.y * sc + 120)
-		v.size_flags_vertical = Control.SIZE_SHRINK_END
+		v.custom_minimum_size = Vector2(maxf(sz.x * sc, 150.0 if n < 3 else 120.0), sz.y * sc + 130)
+		v.size_flags_vertical = Control.SIZE_SHRINK_END if Platform.landscape else Control.SIZE_SHRINK_CENTER
 		v.tapped.connect(_on_enemy_tapped)
 		v.complaint_tapped.connect(_on_complaint_tapped)
 		if not e["alive"]:
@@ -318,6 +328,7 @@ func _rebuild_hand(animate: bool) -> void:
 		var cv = CardView.new()
 		cv.hand_index = i
 		cv.draggable = true
+		cv.compact = not Platform.landscape
 		var tgt = null
 		if target_uid >= 0:
 			tgt = b.find_enemy(target_uid)
@@ -379,6 +390,7 @@ func _layout_hand(animate: bool) -> void:
 func _update_info() -> void:
 	if info_label == null:
 		return
+	_update_zoom()
 	if selected_idx >= 0 and selected_idx < b.hand.size():
 		var def: Dictionary = b.card_def(b.hand[selected_idx])
 		var tgt = b.find_enemy(target_uid) if target_uid >= 0 else null
@@ -390,15 +402,86 @@ func _update_info() -> void:
 		info_label.text = txt
 		return
 	if b.phase == "player":
-		var hint := ("Tap a card to inspect · tap again or tap an enemy to play · drag works too" if Loc.lang == "en" else "點卡牌查看說明 · 再點一次或點敵人打出 · 也可以拖曳")
+		var hint := ("Tap a card to read it, tap again to play (or drag it onto an enemy)." if Loc.lang == "en" else "點卡牌看說明，再點一次打出（或拖到敵人身上）")
 		var lines := [hint]
 		for e in b.living_enemies():
 			var v = enemy_views.get(e["uid"])
 			if v != null:
 				lines.append("%s：%s" % [Loc.pick(e["def"], "name"), v.intent_text()])
-		info_label.text = "\n".join(lines.slice(0, 3)) if not Platform.landscape else "  |  ".join(lines.slice(1)) if lines.size() > 1 else hint
+		info_label.text = "\n".join(lines.slice(0, 4))
 	else:
 		info_label.text = ""
+
+var _zoom: Control = null
+
+## Portrait: the selected card is shown big above the hand, with its keywords explained.
+func _update_zoom() -> void:
+	if _zoom != null and is_instance_valid(_zoom):
+		_zoom.queue_free()
+	_zoom = null
+	if _coach != null and is_instance_valid(_coach):
+		_coach.visible = selected_idx < 0  # the big card preview needs the space
+	if Platform.landscape or selected_idx < 0 or selected_idx >= b.hand.size() or b.phase != "player":
+		return
+	var def: Dictionary = b.card_def(b.hand[selected_idx])
+	var tgt = b.find_enemy(target_uid) if target_uid >= 0 else (b.living_enemies()[0] if b.living_enemies().size() == 1 else null)
+	var panel := UI.panel(Color(0.07, 0.05, 0.14, 1.0), 4)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(hb)
+	var big = CardView.new()
+	big.target = tgt
+	big.compact = true
+	big.setup(b.hand[selected_idx], Vector2(150, 214), b)
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(150, 214)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(big)
+	hb.add_child(holder)
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_theme_constant_override("separation", 8)
+	hb.add_child(tv)
+	var cost: int = b.get_cost(b.hand[selected_idx])
+	tv.add_child(UI.label(Loc.pick(def, "name"), 22, UI.TYPE_COLORS.get(def.get("type", "junk"), UI.C_TEXT).lightened(0.35)))
+	tv.add_child(UI.label(("Costs %d Energy" % cost) if Loc.lang == "en" else ("花費 %d 能量" % cost), 17, UI.C_ACCENT))
+	tv.add_child(UI.wrap_label(Loc.card_text(def, b, tgt), 19, UI.C_TEXT))
+	var gl := _glossary(def).strip_edges()
+	if gl != "":
+		tv.add_child(UI.wrap_label(gl.replace("· ", ""), 15, UI.C_DIM))
+	tv.add_child(UI.expand_spacer())
+	var reason: String = b.play_block_reason(selected_idx)
+	var how := ""
+	if reason != "":
+		how = Loc.t(reason if reason in ["no_energy", "unplayable"] else "unplayable")
+	elif _selected_needs_target() and b.living_enemies().size() > 1 and target_uid < 0:
+		how = "Tap an enemy to use it on" if Loc.lang == "en" else "點一個敵人來使用"
+	else:
+		how = "Tap the card again to play" if Loc.lang == "en" else "再點一次卡牌就打出"
+	tv.add_child(UI.wrap_label("→ " + how, 19, UI.C_WARN if reason != "" else UI.C_GOOD))
+	add_child(panel)
+	_zoom = panel
+	var lw := Platform.logical_size().x
+	var pw: float = lw - 24 - Platform.safe["left"] - Platform.safe["right"]
+	panel.z_index = 5
+	panel.modulate.a = 0.0
+	panel.size = Vector2(pw, 0)
+	panel.position = Vector2(12 + Platform.safe["left"], 0)
+	await get_tree().process_frame
+	if not is_instance_valid(panel):
+		return
+	panel.size = Vector2(pw, 0)
+	await get_tree().process_frame
+	if not is_instance_valid(panel):
+		return
+	var ph := panel.get_combined_minimum_size().y
+	panel.size = Vector2(pw, ph)
+	panel.position.y = hand_area.global_position.y - 14 - ph  # clear of the raised selected card
+	panel.modulate.a = 1.0
 
 func _glossary(def: Dictionary) -> String:
 	var seen := {}
@@ -631,6 +714,7 @@ func _play(idx: int, tuid: int) -> void:
 	busy = false
 	_sync_all(true)
 	_post_action_checks()
+	_tut_event("played")
 
 func _end_turn() -> void:
 	if busy or b == null or b.phase != "player":
@@ -655,6 +739,7 @@ func _end_turn() -> void:
 	busy = false
 	_sync_all(true)
 	_post_action_checks()
+	_tut_event("turn")
 
 func _speed() -> float:
 	return 0.5 if Game.settings.get("fast", false) else 1.0
@@ -750,10 +835,12 @@ func _process_events(evs: Array, gen: int) -> void:
 					v7.disp_hp = 0
 					v7.refresh()
 					v7.die()
-					Audio.sfx("death")
+					Audio.sfx("stamp")
+					Audio.sfx("death", 0.06, -4.0)
+					Game.main.shake(6.0)
 					if target_uid == int(ev["uid"]):
 						target_uid = -1
-					await get_tree().create_timer(0.25 * sp).timeout
+					await get_tree().create_timer(0.5 * sp).timeout
 			"enemy_action":
 				var v8 = _view_for(int(ev["uid"]))
 				if v8 != null and is_instance_valid(v8):
@@ -946,3 +1033,83 @@ func _show_rewrite() -> void:
 		tw.tween_interval(0.15 * i)
 		tw.tween_property(btn, "modulate:a", 1.0, 0.25)
 	vb.add_child(UI.label(("Rewrite %d / %d this battle" % [b.rewrite_count + 1, b.REWRITE_CAP]) if Loc.lang == "en" else ("本場第 %d / %d 次重寫" % [b.rewrite_count + 1, b.REWRITE_CAP]), 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+
+# ------------------------------------------------------------------ tutorial (first battle only)
+
+var _tut := -1
+var _coach = null
+const TUT_STEPS := 6
+
+func _tut_show() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _tut < 0 or b == null or b.is_over() or not is_inside_tree():
+		return
+	var en := Loc.lang == "en"
+	var enemy_v = null
+	for e in b.living_enemies():
+		enemy_v = enemy_views.get(e["uid"])
+		break
+	var txt := ""
+	var pos := Vector2.ZERO
+	var btn := ""
+	match _tut:
+		0:
+			if enemy_v == null:
+				return _tut_finish()
+			txt = "These are angry CUSTOMERS. Bring their HP (red bar) to 0 to close the case!" if en else "這些是來客訴的「客戶」。把他們的紅色生命條打到 0，就能「結案」！"
+			pos = enemy_v._hp_bar.global_position + Vector2(enemy_v._hp_bar.size.x / 2.0, enemy_v._hp_bar.size.y)
+			btn = "Next" if en else "下一步"
+		1:
+			if enemy_v == null:
+				return _tut_finish()
+			txt = "The icon above them is what they'll do NEXT turn. Sword + number = how hard they'll hit you (4×2 = twice for 4)." if en else "頭上的圖示＝他「下回合」要做的事。劍＋數字＝要打你幾點（4×2 就是打 2 次，每次 4 點）。"
+			pos = enemy_v._intent_box.global_position + Vector2(enemy_v._intent_box.size.x / 2.0, 0)
+			btn = "Next" if en else "下一步"
+		2:
+			txt = "These are your cards. Tap one to read it, tap it again to play it. Try it now!" if en else "下面是你的卡牌。點一下看說明，再點一次就打出去。現在試試看！"
+			pos = hand_area.global_position + Vector2(hand_area.size.x / 2.0, 20)
+		3:
+			txt = "Each card costs Energy (number in the corner). You get 3 per turn. Out of energy? Press END TURN." if en else "卡牌左上角的數字是「能量」花費，每回合 3 點。用完了就按右下角「結束回合」。"
+			pos = end_btn.global_position + Vector2(end_btn.size.x / 2.0, 0)
+		4:
+			var cv = enemy_v._complaint_btn if enemy_v != null else null
+			if cv == null:
+				_tut = 5
+				return _tut_show()
+			txt = "The yellow COMPLAINT tag is what they really want. Tap it! Do what it says and they skip a turn, plus you get bonus pay." if en else "黃色「! 訴求」是客戶真正想要的。點它看條件，照做的話他會暫停一回合，你還有獎金！"
+			pos = cv.global_position + Vector2(cv.size.x / 2.0, cv.size.y)
+			btn = "Got it" if en else "知道了"
+		5:
+			txt = "Purple Exploit cards raise REALITY GLITCH. Higher = some cards get stronger. At 100 you rewrite a law of physics!" if en else "紫色「系統漏洞」卡會讓上面的「現實崩壞指數」上升。越高某些卡越強，滿 100 還能改寫一條宇宙規則！"
+			pos = glitch_meter.global_position + Vector2(glitch_meter.size.x / 2.0, glitch_meter.size.y)
+			btn = "Let's work!" if en else "開始上班！"
+		_:
+			return _tut_finish()
+	if _coach == null or not is_instance_valid(_coach):
+		_coach = Coach.new()
+		overlay_parent().add_child(_coach)
+		_coach.next_pressed.connect(func():
+			Audio.sfx("click")
+			_tut += 1
+			_tut_show())
+		_coach.skip_pressed.connect(_tut_finish)
+	_coach.show_step(txt, pos, btn, _tut + 1, TUT_STEPS, _tut in [0, 4, 5])
+
+func _tut_event(what: String) -> void:
+	if _tut < 0 or b == null:
+		return
+	if b.is_over():
+		_tut_finish()
+		return
+	if (_tut == 2 and what == "played") or (_tut == 3 and what == "turn"):
+		_tut += 1
+		_tut_show()
+
+func _tut_finish() -> void:
+	_tut = -1
+	if _coach != null and is_instance_valid(_coach):
+		_coach.queue_free()
+	_coach = null
+	Game.meta["tutorial_done"] = true
+	Game.save_meta()

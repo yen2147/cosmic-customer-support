@@ -251,3 +251,62 @@ static func card_text(def: Dictionary, b = null, target = null) -> String:
 	if def.get("type", "") == "junk" and def.get("effects", []).is_empty() and not def.get("unplayable", false):
 		lines.append("Does nothing." if en else "沒有任何效果。")
 	return "\n".join(lines)
+
+## Short, big-print summary for small hand cards: one line per effect, e.g. "傷害 6" / "格擋 5".
+## The full sentence (card_text) is shown when the card is selected.
+static func card_summary(def: Dictionary, b = null, target = null) -> String:
+	var en := lang == "en"
+	if def.get("unplayable", false):
+		return "Unplayable" if en else "無法打出"
+	var out := []
+	for eff in def.get("effects", []):
+		var mode: String = eff.get("target", def.get("target", "enemy"))
+		var s := ""
+		match eff["op"]:
+			"damage":
+				var amt := int(eff["amount"])
+				if b != null:
+					amt = b.preview_attack(def, amt + int(eff.get("per_played", 0)) * int(b.turn_stats.get("played", 0)), target)
+				s = ("DMG %d" if en else "傷害 %d") % amt
+				if int(eff.get("hits", 1)) > 1:
+					s += "×%d" % int(eff["hits"])
+				if mode == "all":
+					s = ("ALL " if en else "全體") + s
+			"damage_glitch":
+				var amt2 := int(eff["base"])
+				if b != null:
+					amt2 = b.preview_attack(def, int(eff["base"]) + int(b.glitch / float(eff["div"])), target)
+				s = ("DMG %d+" if en else "傷害 %d+") % amt2
+			"block":
+				var bl := int(eff["amount"])
+				if b != null:
+					bl = b.preview_block(bl)
+				s = ("Block %d" if en else "格擋 %d") % bl
+			"glitch_to_block":
+				s = "Block ?" if en else "格擋 ?"
+			"draw":
+				s = ("Draw %d" if en else "抽 %d 張") % int(eff["amount"])
+			"energy":
+				s = ("Energy +%d" if en else "能量 +%d") % int(eff["amount"])
+			"glitch":
+				s = ("Glitch %+d" if en else "崩壞 %+d") % int(eff["amount"])
+			"status":
+				if eff["status"] == "hold":
+					s = "On Hold" if en else "保留對手"
+				else:
+					s = "%s %d" % [status_name(eff["status"]), int(eff["amount"])]
+			"double_status":
+				s = "%s ×2" % status_name(eff["status"])
+			"strip_block":
+				s = "Break Block" if en else "破除格擋"
+			"device":
+				s = "Install" if en else "設置裝置"
+			"trigger_devices":
+				s = "Run Devices" if en else "觸發裝置"
+			"heal":
+				s = ("Heal %d" if en else "回復 %d") % int(eff["amount"])
+		if s != "" and not s in out:
+			out.append(s)
+	if def.has("bonus"):
+		out.append("★" + t("bonus_tag"))
+	return "\n".join(out.slice(0, 3))

@@ -85,7 +85,7 @@ func music(n: String) -> void:
 		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		stream.loop_end = int(stream.get_length() * stream.mix_rate)
 	_music.stream = stream
-	_music.volume_db = -4.0
+	_music.volume_db = 3.0  # source loops peak at -4 dB
 	_music.play()
 
 func stop_music() -> void:
@@ -96,8 +96,10 @@ func _notification(what: int) -> void:
 	if _music == null:
 		return  # focus/pause notifications can arrive before _ready
 	match what:
-		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
-			if OS.has_feature("mobile") or OS.has_feature("web"):
+		NOTIFICATION_APPLICATION_PAUSED:
+			# Native mobile app sent to background. (Not FOCUS_OUT: on the web that fires whenever
+			# the canvas loses focus and could leave the music paused for good.)
+			if OS.has_feature("mobile"):
 				_music.stream_paused = true
 		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
 			_music.stream_paused = false

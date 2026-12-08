@@ -16,10 +16,25 @@ func build() -> void:
 	var vb := content_root(8)
 	vb.add_child(top_bar())
 	var title_row := HBoxContainer.new()
-	var title := UI.label(Loc.t("map_title") + "  ·  " + ("Department 1" if Loc.lang == "en" else "第一部門"), 22, UI.C_ACCENT)
+	var title := UI.label(Loc.t("map_title") + "  ·  " + ("Department 1" if Loc.lang == "en" else "第一部門"), 24, UI.C_ACCENT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	vb.add_child(title_row)
+	# Always-visible goal so the player knows why they're climbing.
+	var goal := UI.panel(Color(0.2, 0.08, 0.14, 0.9), 3)
+	var ghb := HBoxContainer.new()
+	ghb.add_theme_constant_override("separation", 10)
+	goal.add_child(ghb)
+	ghb.add_child(UI.icon("n_boss", 2.2))
+	var gv := VBoxContainer.new()
+	gv.add_theme_constant_override("separation", 2)
+	gv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rows_total: int = r["map"]["rows"]
+	var en := Loc.lang == "en"
+	gv.add_child(UI.wrap_label("GOAL: reach the top and beat the boss (floor %d / %d)" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1] if en else "目標：爬到最上面，打倒魔王（第 %d / %d 層）" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1], 18, UI.C_GOLD))
+	gv.add_child(UI.wrap_label("Tap a glowing icon to move. Red X = fight, ? = random event, cup = rest." if en else "點「發光」的圖示前進。紅叉＝戰鬥　？＝事件　茶杯＝休息", 16, UI.C_TEXT))
+	ghb.add_child(gv)
+	vb.add_child(goal)
 
 	var body: Container = HBoxContainer.new() if Platform.landscape else VBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -51,7 +66,7 @@ func build() -> void:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 4)
 		hb.add_child(UI.icon(UI.node_icon(t), 2.5))
-		hb.add_child(UI.label(Loc.t(t), 16, UI.C_DIM))
+		hb.add_child(UI.label(Loc.t(t), 17, UI.C_TEXT))
 		legend_box.add_child(hb)
 	if Platform.landscape:
 		legend_box.add_child(UI.spacer(12))
@@ -66,7 +81,7 @@ func build() -> void:
 		b.ignore_texture_size = true
 		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		var sz := 84.0 if n["type"] == "boss" else 60.0
+		var sz := 100.0 if n["type"] == "boss" else 72.0
 		b.custom_minimum_size = Vector2(sz, sz)
 		b.size = Vector2(sz, sz)
 		b.pivot_offset = b.size / 2.0
