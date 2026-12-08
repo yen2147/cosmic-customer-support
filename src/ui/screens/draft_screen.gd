@@ -14,7 +14,7 @@ func build() -> void:
 	var en := Loc.lang == "en"
 	var rank := Game.rank()
 	if _pick == "":
-		_pick = Game.last_track if Game.last_track != "" and rank >= int(Meta.TRACKS[Game.last_track]["rank"]) else "enforce"
+		_pick = Game.last_track if Game.last_track != "" and rank >= int(Meta.TRACKS[Game.last_track]["rank"]) else Meta.tracks_by_difficulty()[0]
 	_panels.clear()
 	var vb := content_root(8 if Platform.landscape else 12)
 	var top := HBoxContainer.new()
@@ -26,8 +26,17 @@ func build() -> void:
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	title.add_theme_constant_override("outline_size", 8)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(title)
-	vb.add_child(UI.label("Your specialty gives a perk + a Lv2 gear, and rewards lean that way." if en else "專長會給你 1 個辦公小物 + 1 個 Lv2 裝備，之後的獎勵也會偏向它。", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	var head := UI.panel(Color(0.05, 0.04, 0.1, 0.88), 2)
+	head.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	head.custom_minimum_size = Vector2(minf(620.0, Platform.logical_size().x - 30.0), 0)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 2)
+	head.add_child(hv)
+	hv.add_child(title)
+	var sub := UI.wrap_label("Sorted easy → hard. New here? Start with the lowest difficulty." if en else "由簡單排到困難。第一次玩建議從難度最低的開始。", 16, UI.C_TEXT)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hv.add_child(sub)
+	vb.add_child(head)
 	var grid := GridContainer.new()
 	grid.columns = 4 if Platform.landscape else 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -36,7 +45,7 @@ func build() -> void:
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var lw := Platform.logical_size().x - 24.0
 	var cw := (lw - 30.0) / 4.0 if Platform.landscape else (lw - 10.0) / 2.0
-	for id in Meta.TRACKS.keys():
+	for id in Meta.tracks_by_difficulty():
 		grid.add_child(_track_panel(id, rank, cw))
 	vb.add_child(grid)
 	if Meta.has(rank, "overtime"):
@@ -83,6 +92,7 @@ func _track_panel(id: String, rank: int, w: float) -> Control:
 	var nm := UI.label(Loc.pick(tr, "name"), 22, col.lightened(0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nm)
+	v.add_child(_diff_row(int(tr["diff"]), id == Meta.tracks_by_difficulty()[0]))
 	var pitch := UI.wrap_label(Loc.pick(tr, "pitch"), 16, UI.C_TEXT)
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -112,6 +122,36 @@ func _track_panel(id: String, rank: int, w: float) -> Control:
 		_refresh())
 	_panels[id] = p
 	return p
+
+## "難度 20%" + a 5-segment bar (green → red), and a "新手推薦" tag on the easiest.
+func _diff_row(pct: int, recommended: bool) -> Control:
+	var en := Loc.lang == "en"
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var col := Color("6ee08a").lerp(UI.C_HP, clampf((pct - 20) / 60.0, 0.0, 1.0))
+	var t := UI.label(("Difficulty %d%%" if en else "難度 %d%%") % pct, 18, col, HORIZONTAL_ALIGNMENT_CENTER)
+	t.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	t.add_theme_constant_override("outline_size", 5)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(t)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 3)
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var filled := clampi(int(round(pct / 20.0)), 1, 5)
+	for i in 5:
+		var seg := ColorRect.new()
+		seg.custom_minimum_size = Vector2(18, 8)
+		seg.color = col if i < filled else Color(1, 1, 1, 0.12)
+		seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_child(seg)
+	box.add_child(bar)
+	if recommended:
+		var rec := UI.label("★ Recommended for new players" if en else "★ 新手推薦", 15, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(rec)
+	return box
 
 func _refresh() -> void:
 	for id in _panels.keys():

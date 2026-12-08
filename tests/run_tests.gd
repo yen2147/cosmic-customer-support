@@ -19,7 +19,7 @@ func _init() -> void:
 	var suites := [
 		"test_data_integrity", "test_rope", "test_anchor_pick", "test_cut", "test_slow", "test_ordered", "test_armored",
 		"test_combo", "test_attacks", "test_stomp", "test_glitch_rewrite", "test_rules", "test_perks", "test_specials",
-		"test_boss", "test_quota_stars", "test_determinism", "test_fuzz", "test_bot_shifts",
+		"test_boss", "test_quota_stars", "test_determinism", "test_fuzz", "test_bot_shifts", "test_assist_pressure",
 	]
 	for name in suites:
 		current = name
@@ -158,6 +158,17 @@ func test_anchor_pick() -> void:
 	s4.pos = Vector2(400, 500)
 	s4.anchors_static = [Vector2(700, 300)]
 	check(s4.press(Vector2(1300, -100)) and s4.hook == 0, "direction fallback")
+	# Finger-friendly: a sloppy tap well off the lamp (but within TAP_RADIUS) still grabs it.
+	var s5 = quiet()
+	s5.pos = Vector2(400, 600)
+	s5.anchors_static = [Vector2(600, 350), Vector2(200, 350)]
+	check(s5.press(Vector2(600 + 150, 350 + 140)) and s5.hook == 0, "sloppy tap near a lamp grabs it")
+	# Even a tap in an odd direction grabs SOMETHING when any anchor is in range.
+	var s6 = quiet()
+	s6.pos = Vector2(400, 600)
+	s6.anchors_static = [Vector2(600, 350)]
+	check(s6.press(Vector2(100, 740)), "tap away from every lamp still hooks the in-range one")
+	check(s6.HIT_PAD > 0.0 and s6.TAP_RADIUS >= 200.0, "touch assist constants set")
 
 func test_cut() -> void:
 	var sh = quiet()
@@ -546,3 +557,45 @@ func test_bot_shifts() -> void:
 	print("  bot shifts F1-6: quota met %d/%d, 3★ %d/%d" % [met, n, three, n])
 	check(met >= n * 0.7, "average player usually meets quota (%d/%d)" % [met, n])
 	check(three < n, "3 stars is not automatic (%d/%d)" % [three, n])
+
+func test_assist_pressure() -> void:
+	# Cut reach: passing a little wide of a weak point (inside the pad) still cuts.
+	var sh = quiet()
+	var g: Dictionary = sh.spawn_giant("monday_clone", 900.0, 2)
+	var p: Dictionary = g["points"][0]
+	var wp: Vector2 = sh.point_pos(g, p)
+	sh.pos = wp - Vector2(40, sh.PR + sh.WR + sh.HIT_PAD - 4.0)
+	sh.vel = Vector2(sh.slash_speed() * 1.3, 0)
+	sh.tick(Shift.STEP * 6.0)
+	check(types(sh).has("cut"), "slightly wide pass still cuts (hit pad)")
+	# Magnet: fast flight aimed just past a point bends toward it.
+	var m = quiet()
+	var g2: Dictionary = m.spawn_giant("monday_clone", 900.0, 2)
+	var p2: Dictionary = g2["points"][0]
+	var wp2: Vector2 = m.point_pos(g2, p2)
+	m.pos = wp2 - Vector2(130, 30)
+	var v0 := Vector2(m.slash_speed() * 1.2, 0)
+	m.vel = v0
+	m.tick(Shift.STEP)
+	check(m.vel.angle_to(wp2 - m.pos) * v0.angle_to(wp2 - m.pos) >= 0.0 and absf(m.vel.angle_to(wp2 - m.pos)) < absf(v0.angle_to(wp2 - m.pos)), "magnet steers toward the weak point")
+	var slow = quiet()
+	var g3: Dictionary = slow.spawn_giant("monday_clone", 900.0, 2)
+	var wp3: Vector2 = slow.point_pos(g3, g3["points"][0])
+	slow.pos = wp3 - Vector2(130, 30)
+	slow.vel = Vector2(slow.slash_speed() * 0.5, 0)
+	var vs: Vector2 = slow.vel
+	slow._magnet(Shift.STEP)
+	check(slow.vel == vs, "no magnet when too slow to cut")
+	# Pressure: specialty difficulty scales giant speed and spawn rate.
+	var lo = quiet({"pressure": 1.0})
+	var hi = quiet({"pressure": 1.5})
+	var ga: Dictionary = lo.spawn_giant("monday_clone", 900.0, 2)
+	var gb: Dictionary = hi.spawn_giant("monday_clone", 900.0, 2)
+	check(absf(hi._walk_speed(gb) - lo._walk_speed(ga) * 1.5) < 0.01, "pressure scales walk speed")
+	# Difficulty labels: sorted easy -> hard, distinct, easiest is unlocked at rank 1.
+	var order: Array = Meta.tracks_by_difficulty()
+	check(order.size() == Meta.TRACKS.size(), "all tracks ordered")
+	for i in range(1, order.size()):
+		check(int(Meta.TRACKS[order[i]]["diff"]) > int(Meta.TRACKS[order[i - 1]]["diff"]), "difficulty strictly increasing")
+	check(int(Meta.TRACKS[order[0]]["rank"]) == 1, "recommended (easiest) track is unlocked from the start")
+	check(Meta.pressure("") == 1.0, "no specialty = neutral pressure")

@@ -5,7 +5,7 @@ extends Node
 const SFX_DIR := "res://assets/audio/sfx/"
 const MUSIC_DIR := "res://assets/audio/music/"
 const SFX_NAMES := ["click", "card", "hit", "hit_player", "block", "stamp", "glitch", "rewrite", "printer_jam",
-	"phone", "victory", "defeat", "coin", "heal", "buff", "debuff", "death", "complaint", "draw", "error", "turn"]
+	"phone", "victory", "defeat", "coin", "heal", "buff", "debuff", "death", "complaint", "draw", "error", "turn", "slash", "shatter", "crit", "whoosh", "topple"]
 
 var _sfx: Dictionary = {}
 var _players: Array = []
@@ -63,6 +63,17 @@ func sfx(n: String, pitch_var: float = 0.06, vol_db: float = 0.0) -> void:
 	_next = (_next + 1) % _players.size()
 	pl.stream = _sfx[n]
 	pl.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
+	pl.volume_db = vol_db
+	pl.play()
+
+## Play with an exact pitch (e.g. rising with the combo count).
+func sfx_pitch(n: String, pitch: float, vol_db: float = 0.0) -> void:
+	if not _sfx.has(n):
+		return
+	var pl: AudioStreamPlayer = _players[_next]
+	_next = (_next + 1) % _players.size()
+	pl.stream = _sfx[n]
+	pl.pitch_scale = clampf(pitch, 0.5, 2.5)
 	pl.volume_db = vol_db
 	pl.play()
 

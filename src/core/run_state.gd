@@ -122,7 +122,7 @@ func shift_seed(key: String) -> int:
 func make_shift(key: String):
 	return Shift.new({"kind": shift_kind(key), "floor": int(data["floor"]), "seed": shift_seed(key),
 		"tools": data["tools"], "perks": data["perks"], "hp": data["hp"], "max_hp": data["max_hp"],
-		"overtime": data.get("overtime", false)})
+		"overtime": data.get("overtime", false), "pressure": Meta.pressure(String(data.get("track", "")))})
 
 ## Apply a finished shift. Returns the rewards dict for the reward screen ({} = run over).
 func finish_shift(sh, key: String) -> Dictionary:

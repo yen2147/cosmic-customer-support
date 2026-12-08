@@ -88,6 +88,12 @@ sfx = {
     "complaint": cat(tone(784, 784, 0.08, "sq25", 0.25), tone(1047, 1047, 0.08, "sq25", 0.25), tone(1568, 1568, 0.2, "sq25", 0.25, r=0.15)),
     "draw": noise(0.07, 0.25, 40, lp=0.25, seed=10),
     "error": cat(tone(220, 220, 0.09, "sq", 0.3), silence(0.03), tone(180, 180, 0.14, "sq", 0.3)),
+    # Swing-action impacts (v0.7).
+    "slash": mix(cat(noise(0.03, 0.15, 20, lp=0.9, seed=21), noise(0.11, 0.7, 34, lp=0.95, seed=22)), tone(1800, 600, 0.09, "saw", 0.18, r=0.05)),
+    "shatter": mix(noise(0.25, 0.6, 16, lp=0.8, seed=23), tone(90, 40, 0.18, "sq", 0.45), cat(silence(0.02), *(tone(f, f * 0.97, 0.05, "sin", 0.14, r=0.04) for f in (2637, 3136, 2349, 3520)))),
+    "crit": mix(tone(1568, 1568, 0.22, "sin", 0.22, r=0.18), tone(2349, 2349, 0.18, "sin", 0.12, r=0.15), noise(0.06, 0.4, 40, lp=0.9, seed=24)),
+    "whoosh": [s * min(1.0, i / (0.05 * SR)) for i, s in enumerate(noise(0.16, 0.35, 14, lp=0.18, seed=25))],
+    "topple": mix(noise(0.6, 0.6, 5, lp=0.12, seed=26), tone(70, 30, 0.55, "sq", 0.4, r=0.3), cat(silence(0.12), noise(0.35, 0.4, 8, lp=0.2, seed=27))),
     "turn": mix(tone(660, 660, 0.06, "sq25", 0.2), cat(silence(0.06), tone(880, 880, 0.1, "sq25", 0.2))),
 }
 for name, s in sfx.items():

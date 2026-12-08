@@ -156,7 +156,7 @@ func _sim(sh, ap: Vector2, tp: Vector2, tv: float, need: float) -> float:
 	var dt := 1.0 / 60.0
 	var g: float = sh.gravity()
 	var pf: float = sh.pull_force()
-	var reach: float = sh.PR + sh.WR - 6.0
+	var reach: float = sh.PR + sh.WR + sh.HIT_PAD - 6.0
 	for i in 66:
 		var tt := (i + 1) * dt
 		var d := ap - p

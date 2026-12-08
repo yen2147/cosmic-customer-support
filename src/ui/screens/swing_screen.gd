@@ -18,6 +18,8 @@ var quota_label: Label
 var star_bar: Control
 var gauges: Control
 var combo_label: Label
+var _hitstop := 0.0     # real seconds the sim stays frozen after a hit (impact feel)
+var _slowmo := 0.0      # real seconds of slow motion after a giant goes down
 var rules_row: HBoxContainer
 var hp_label: Label
 var _state := "intro"          # intro | countdown | play | end
@@ -226,7 +228,14 @@ func _process(delta: float) -> void:
 			_big_text("GO!" if Loc.lang == "en" else "出動！", UI.C_GOLD)
 			Audio.sfx("phone")
 	elif _state == "play" and not _paused():
-		sh.tick(minf(delta, 0.1))
+		if _hitstop > 0.0:
+			_hitstop -= delta
+		else:
+			var ts := 1.0
+			if _slowmo > 0.0:
+				_slowmo -= delta
+				ts = 0.35
+			sh.tick(minf(delta, 0.1) * ts)
 		if Game.training:
 			_tr_tick(delta)
 	elif _paused() and sh.holding:
@@ -240,6 +249,12 @@ func _drain_events() -> void:
 		_handle(e)
 		if Game.training:
 			_tr_event(e)
+
+## Short phone vibration (Android browsers / native; silently ignored where unsupported).
+func _buzz(ms: int) -> void:
+	if not bool(Game.settings.get("haptics", true)):
+		return
+	Input.vibrate_handheld(ms)
 
 func _g(w) -> Vector2:
 	return arena.world_to_global(w) if arena != null else Vector2.ZERO
@@ -256,7 +271,8 @@ func _handle(e: Dictionary) -> void:
 				Audio.sfx("complaint", 0.1, -6.0)
 		"hook":
 			arena.on_hook()
-			Audio.sfx("draw", 0.15, -4.0)
+			Audio.sfx("whoosh", 0.12, -5.0)
+			_buzz(8)
 		"miss":
 			arena.on_miss(e["at"])
 			Audio.sfx("error", 0.0, -10.0)
@@ -267,8 +283,13 @@ func _handle(e: Dictionary) -> void:
 			if e["crit"]:
 				txt = ("CRIT +%d" if en else "暴擊 +%d") % int(e["score"])
 			Overlays.float_number(fx, txt, UI.C_GLITCH if e["crit"] else UI.C_GOLD, _g(e["at"]), e["crit"])
-			Audio.sfx("stamp", 0.05 + 0.02 * mini(10, int(e["combo"])), -2.0)
-			Game.main.shake(3.0 if not e["crit"] else 6.0)
+			var cb0 := mini(12, int(e["combo"]))
+			Audio.sfx_pitch("slash", 0.9 + 0.05 * cb0, -1.0)
+			Audio.sfx("shatter" if e["killed"] else "stamp", 0.08, -3.0 if e["killed"] else -6.0)
+			if e["crit"]:
+				Audio.sfx("crit", 0.05, -2.0)
+			_hitstop = maxf(_hitstop, (0.075 if e["crit"] else 0.045) + (0.025 if e["killed"] else 0.0))
+			_buzz(45 if e["crit"] else 25)
 			var cb := int(e["combo"])
 			if cb in [5, 10, 15, 20, 30, 40, 50]:
 				_big_text(("%d COMBO!" % cb) if en else ("連段 %d！" % cb), UI.C_GOLD)
@@ -293,7 +314,11 @@ func _handle(e: Dictionary) -> void:
 			Overlays.float_number(fx, "+%d" % int(e["score"]), UI.C_GOLD, at, true)
 			Overlays.float_number(fx, "$+%d" % int(e["pay"]), UI.C_GOOD, at + Vector2(0, 42))
 			Audio.sfx("coin")
+			Audio.sfx("topple", 0.05, 0.0)
 			Audio.sfx("victory", 0.0, -12.0)
+			_hitstop = maxf(_hitstop, 0.12)
+			_slowmo = 0.45
+			_buzz(80)
 		"stage":
 			_big_text(("Stage %d!" % int(e["stage"])) if en else ("第 %d 階段！" % int(e["stage"])), UI.C_GLITCH)
 			Audio.sfx("rewrite")
@@ -309,7 +334,10 @@ func _handle(e: Dictionary) -> void:
 		"hurt":
 			Overlays.float_number(fx, ("-%d Sanity" if en else "-%d 理智") % int(e["dmg"]), UI.C_HP, _g(e["at"]), true)
 			Audio.sfx("hit_player")
-			Game.main.shake(10.0)
+			arena.on_hurt()
+			Game.main.shake(6.0)
+			_hitstop = maxf(_hitstop, 0.06)
+			_buzz(120)
 		"forgiven":
 			Overlays.float_number(fx, "Undo!" if en else "便利貼：不算！", UI.C_ACCENT, _g(e["at"]))
 			Audio.sfx("block")

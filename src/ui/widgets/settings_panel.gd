@@ -64,6 +64,14 @@ func _build() -> void:
 		Game.apply_settings()
 		Game.save_settings())
 	vb.add_child(mute)
+	var hp := CheckBox.new()
+	hp.text = Loc.t("haptics")
+	hp.button_pressed = bool(s.get("haptics", true))
+	hp.add_theme_font_size_override("font_size", 20)
+	hp.toggled.connect(func(v):
+		Game.settings["haptics"] = v
+		Game.save_settings())
+	vb.add_child(hp)
 	if not Platform.is_mobile:
 		var fs := CheckBox.new()
 		fs.text = Loc.t("fullscreen") + "  (F11)"

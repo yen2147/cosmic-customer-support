@@ -8,7 +8,7 @@ const Meta = preload("res://src/data/meta.gd")
 const Daily = preload("res://src/data/daily.gd")
 
 const META_VERSION := 1
-const VERSION := "0.6.0"
+const VERSION := "0.7.0"
 
 var run = null
 var meta: Dictionary = {}

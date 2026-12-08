@@ -23,15 +23,25 @@ const UNLOCKS := {
 
 ## Interview specialties: a starting perk + a level-2 tool that define the run from the first customer.
 const TRACKS := {
-	"enforce": {"name": "快刀處理", "name_en": "Speed Cutter", "perk": "stamp_ink", "tool": "blade", "icon": "stamp", "rank": 1,
+	"enforce": {"name": "快刀處理", "name_en": "Speed Cutter", "perk": "stamp_ink", "tool": "blade", "icon": "stamp", "rank": 1, "pressure": 1.48, "diff": 60,
 		"pitch": "飛得越快砍得越重，衝高連段倍率。", "pitch_en": "Fly faster, cut harder. Chase huge combos."},
-	"negotiate": {"name": "溫柔安撫", "name_en": "Gentle Soother", "perk": "zen_plant", "tool": "suit", "icon": "palm", "rank": 1,
+	"negotiate": {"name": "溫柔安撫", "name_en": "Gentle Soother", "perk": "zen_plant", "tool": "suit", "icon": "palm", "rank": 1, "pressure": 1.52, "diff": 20,
 		"pitch": "巨人走得慢、你更耐打，穩穩拿滿星。", "pitch_en": "Giants walk slower and you take less damage."},
-	"exploit": {"name": "系統漏洞", "name_en": "Exploit", "perk": "glitch_crystal", "tool": "rope", "icon": "e404", "rank": 1,
+	"exploit": {"name": "系統漏洞", "name_en": "Exploit", "perk": "glitch_crystal", "tool": "rope", "icon": "e404", "rank": 1, "pressure": 1.75, "diff": 80,
 		"pitch": "崩壞越高分數越高，改寫物理法則。", "pitch_en": "Higher Glitch, higher score. Rewrite physics."},
-	"device": {"name": "自動化", "name_en": "Automation", "perk": "auto_stamper", "tool": "tank", "icon": "vending", "rank": 2,
+	"device": {"name": "自動化", "name_en": "Automation", "perk": "auto_stamper", "tool": "tank", "icon": "vending", "rank": 2, "pressure": 1.46, "diff": 40,
 		"pitch": "讓機器幫你砍弱點，咖啡也更多。", "pitch_en": "Machines cut weak points for you; more coffee."},
 }
+
+## Giant pressure for a specialty ("" = no specialty, e.g. daily challenge).
+static func pressure(track: String) -> float:
+	return float(TRACKS[track].get("pressure", 1.0)) if TRACKS.has(track) else 1.0
+
+## Specialties sorted easiest first.
+static func tracks_by_difficulty() -> Array:
+	var ids := TRACKS.keys()
+	ids.sort_custom(func(a, b): return int(TRACKS[a]["diff"]) < int(TRACKS[b]["diff"]))
+	return ids
 
 static func rank_for(xp: int) -> int:
 	var r := 1

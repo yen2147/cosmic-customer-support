@@ -17,7 +17,10 @@ const W := 1500.0
 const GROUND := 760.0
 const BASE_X := 150.0
 const PR := 14.0               # player radius
-const WR := 24.0               # weak point radius
+const WR := 24.0               # weak point radius (drawn)
+const HIT_PAD := 14.0          # extra cut reach beyond PR + WR (fingers are imprecise)
+const TAP_RADIUS := 260.0      # tap within this of an in-range anchor = that anchor
+const MAGNET_R := 150.0        # fast flight bends toward an active weak point this close
 const GRAV := 1500.0
 const STEP := 1.0 / 120.0
 const DRAIN := 22.0            # coffee per second while reeling
@@ -60,6 +63,7 @@ var boss_defeated := false
 var manual_spawn := false
 var attacks_on := true         # training turns giant attacks off until taught
 var walk_scale := 1.0
+var pressure := 1.0            # specialty difficulty: giant speed, hit/stomp damage, spawn rate
 var events: Array = []
 var result := {}
 
@@ -89,7 +93,7 @@ var _auto := {}
 var _quota_flag := false
 var _forgive := false
 
-## opts: kind, floor, tools{}, perks[], hp, max_hp, seed, manual_spawn, overtime(bool)
+## opts: kind, floor, tools{}, perks[], hp, max_hp, seed, manual_spawn, overtime(bool), pressure(float)
 func _init(opts: Dictionary = {}) -> void:
 	rng = Rng.new(int(opts.get("seed", 1)))
 	kind = String(opts.get("kind", "battle"))
@@ -98,6 +102,7 @@ func _init(opts: Dictionary = {}) -> void:
 	hp = int(opts.get("hp", 50))
 	max_hp = int(opts.get("max_hp", 50))
 	manual_spawn = bool(opts.get("manual_spawn", false))
+	pressure = float(opts.get("pressure", 1.0))
 	var tl: Dictionary = opts.get("tools", {})
 	for id in Desk.TOOL_ORDER:
 		tools[id] = int(tl.get(id, 1))
@@ -282,34 +287,43 @@ func anchor_pos(id: int):
 
 ## Which anchor a tap at `at` would grab (-1 = none in range).
 func pick_anchor(at: Vector2) -> int:
+	## Finger-friendly: a tap never has to land ON a lamp. Any in-range anchor near the tap wins;
+	## otherwise the in-range anchor best matching the tap's DIRECTION (wide cone); otherwise the
+	## in-range anchor nearest the tap. Only "nothing in rope range at all" is a miss.
 	var rr := rope_range()
-	var best := -1
-	var best_d := 1e9
+	var near_id := -1
+	var near_d := 1e9
 	for a in anchor_list():
 		var ap: Vector2 = a["pos"]
 		if ap.distance_to(pos) > rr:
 			continue
 		var d := ap.distance_to(at)
-		if d < best_d:
-			best_d = d
-			best = int(a["id"])
-	if best >= 0 and best_d <= 190.0:
-		return best
-	# Generous fallback: the in-range anchor closest to the tap DIRECTION.
-	var dir := (at - pos).normalized()
-	if dir == Vector2.ZERO:
+		if d < near_d:
+			near_d = d
+			near_id = int(a["id"])
+	if near_id < 0:
 		return -1
-	var best2 := -1
-	var best_dot := cos(deg_to_rad(38.0))
-	for a in anchor_list():
-		var ap2: Vector2 = a["pos"]
-		if ap2.distance_to(pos) > rr or ap2.distance_to(pos) < 30.0:
-			continue
-		var dt := (ap2 - pos).normalized().dot(dir)
-		if dt > best_dot:
-			best_dot = dt
-			best2 = int(a["id"])
-	return best2
+	if near_d <= TAP_RADIUS:
+		return near_id
+	var dir := (at - pos).normalized()
+	if dir != Vector2.ZERO:
+		var best2 := -1
+		var best_s := -1e9
+		for a in anchor_list():
+			var ap2: Vector2 = a["pos"]
+			var dd := ap2.distance_to(pos)
+			if dd > rr or dd < 30.0:
+				continue
+			var dt := (ap2 - pos).normalized().dot(dir)
+			if dt < cos(deg_to_rad(70.0)):
+				continue
+			var s2 := dt - ap2.distance_to(at) / 2000.0
+			if s2 > best_s:
+				best_s = s2
+				best2 = int(a["id"])
+		if best2 >= 0:
+			return best2
+	return near_id
 
 # ---------------------------------------------------------------- input
 
@@ -455,6 +469,7 @@ func _step_player(dt: float) -> void:
 		coffee = minf(coffee_max, coffee + rg * dt)
 	vel.y += gravity() * dt
 	vel *= 1.0 - 0.08 * dt
+	_magnet(dt)
 	if vel.length() > MAX_SPEED:
 		vel = vel.normalized() * MAX_SPEED
 	pos += vel * dt
@@ -489,6 +504,29 @@ func _step_player(dt: float) -> void:
 	air_time = 0.0 if on_ground else air_time + dt
 	_check_cuts(p0, pos)
 
+## Cut assist: when flying fast enough, bend the flight path a little toward the nearest active
+## weak point ahead, so near-misses become hits.
+func _magnet(dt: float) -> void:
+	var s := vel.length()
+	if s < slash_speed() * 0.9:
+		return
+	var vd := vel / s
+	var best := Vector2.ZERO
+	var best_d := MAGNET_R
+	for g in giants:
+		for p in g["points"]:
+			if not p["alive"] or not point_active(g, p) or not point_visible(g, p):
+				continue
+			var off := point_pos(g, p) - pos
+			var d := off.length()
+			if d < best_d and d > 1.0 and off.dot(vd) / d > cos(deg_to_rad(40.0)):
+				best_d = d
+				best = off
+	if best == Vector2.ZERO:
+		return
+	var ang := vd.angle_to(best)
+	vel = vel.rotated(clampf(ang, -2.5 * dt, 2.5 * dt))
+
 func _check_cuts(a: Vector2, b: Vector2) -> void:
 	var s := speed()
 	var need := slash_speed()
@@ -502,7 +540,7 @@ func _check_cuts(a: Vector2, b: Vector2) -> void:
 			if float(p["cd"]) > 0.0:
 				continue
 			var wp := point_pos(g, p)
-			if Geometry2D.get_closest_point_to_segment(wp, a, b).distance_to(wp) > PR + WR:
+			if Geometry2D.get_closest_point_to_segment(wp, a, b).distance_to(wp) > PR + WR + HIT_PAD:
 				continue
 			if not point_visible(g, p):
 				continue
@@ -597,7 +635,7 @@ func _boss_stage(g: Dictionary) -> void:
 func _walk_speed(g: Dictionary) -> float:
 	if rules.has("freeze"):
 		return 0.0
-	var s := float(g["speed"]) * (1.08 + 0.07 * (floor_n - 1)) * walk_scale
+	var s := float(g["speed"]) * (1.08 + 0.07 * (floor_n - 1)) * walk_scale * pressure
 	if has("zen_plant"):
 		s *= 0.8
 	if g["vip"] and has("vip_card"):
@@ -710,7 +748,7 @@ func _hit_player(g, small: bool, from: Vector2) -> void:
 		return
 	mistakes += 1
 	var armor := Desk.tool_val("suit", "armor", tools["suit"])
-	var dmg := int(round((3.0 + floor_n * 0.3 if small else 5.0 + floor_n * 0.7) * armor))
+	var dmg := int(round((3.0 + floor_n * 0.3 if small else 5.0 + floor_n * 0.7) * armor * pressure))
 	_hurt(dmg)
 	if not has("overclock_chip"):
 		_add_glitch(GLITCH_HIT)
@@ -732,6 +770,7 @@ func _stomp(g: Dictionary) -> void:
 	var n := 8 + floor_n + (6 if g["vip"] else 0)
 	if g["boss"]:
 		n = 20
+	n = int(round(n * pressure))
 	if has("headphones"):
 		n = int(ceil(n * 0.5))
 	_hurt(n)
@@ -775,7 +814,7 @@ func _spawn_interval() -> float:
 		base *= 1.1
 	elif kind == "boss":
 		base = 14.0
-	return base * (0.85 + rng.randf() * 0.3)
+	return base * (0.85 + rng.randf() * 0.3) / sqrt(pressure)
 
 func _roll_giant() -> String:
 	if kind == "boss":

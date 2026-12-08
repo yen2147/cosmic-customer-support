@@ -46,6 +46,7 @@ const UI := {
 	"volume_music": ["音樂", "Music"],
 	"volume_sfx": ["音效", "SFX"],
 	"mute": ["靜音", "Mute"],
+	"haptics": ["震動回饋（Android）", "Vibration (Android)"],
 	"fullscreen": ["全螢幕", "Fullscreen"],
 	"ui_scale": ["介面縮放", "UI Scale"],
 	"language": ["語言 / Language", "Language / 語言"],
