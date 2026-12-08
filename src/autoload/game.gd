@@ -48,6 +48,8 @@ func save_settings() -> void:
 	Save.write_json(Save.SETTINGS_PATH, settings)
 
 func save_meta() -> void:
+	if meta.is_empty():
+		return  # not loaded yet (early focus/pause notification): never overwrite saved progress
 	Save.write_json(Save.META_PATH, meta)
 
 func save_run() -> void:

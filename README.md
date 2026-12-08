@@ -14,7 +14,7 @@
 
 ## 遊玩
 
-- **Web Demo：** 見 GitHub Pages（網址記錄於 [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)，部署並實測後才填寫）
+- **Web Demo：** https://yen2147.github.io/cosmic-customer-support/ （測試紀錄：[docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)）
 - 操作：點卡牌 → 點敵人（或拖曳）。鍵盤：`1-0` 選牌、`Tab` 切換目標、`Enter` 打出、`E` 結束回合、`Esc` 設定、`F11` 全螢幕
 - 直式（手機）與橫式（桌面）自動切換版面
 
@@ -26,7 +26,7 @@
 | 四大流派 | 強制執行（爆發）、協商談判（控制/保留）、系統漏洞（崩壞）、辦公裝置（自動化） |
 | 案件訴求 | 每位敵人有一個可滿足的訴求，滿足後對方「保留中」並發獎金 |
 | 現實崩壞 | 0–100；30/60/90 三階段效果，100 觸發【現實重寫】（12 條規則三選一） |
-| 第一部門 | 34 張卡、6 種一般敵人、1 菁英、1 首領（永恆的星期一）、10 件遺物、6 個事件（含跨局記憶）、商店、休息、地圖 |
+| 第一部門 | 32 張卡（26 張可收集）、6 種一般敵人、1 菁英、1 首領（永恆的星期一）、10 件遺物、6 個事件（含跨局記憶）、商店、休息、地圖 |
 
 詳見 [docs/GDD.md](docs/GDD.md)。
 
@@ -49,7 +49,19 @@ sh tools/deploy_web.sh
 python3 tools/gen_audio.py
 ```
 
-架構說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，各平台建置與簽章見 [docs/BUILD.md](docs/BUILD.md)。
+## 文件
+
+| 文件 | 內容 |
+|---|---|
+| [docs/GDD.md](docs/GDD.md) | 遊戲設計 |
+| [docs/DATA.md](docs/DATA.md) | 卡牌／敵人／遺物／規則／事件資料表（`godot --headless --path . -s res://tools/gen_docs.gd` 自動產生） |
+| [docs/STORY.md](docs/STORY.md) | 世界觀、角色、案件 000000 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技術架構與擴充方式 |
+| [docs/BUILD.md](docs/BUILD.md) | 各平台建置、簽章與上架需求 |
+| [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md) | 平台測試紀錄 |
+| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | 已知問題 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本歷史 |
+| `docs/art/` | 所有像素美術匯出（4 倍 PNG） |
 
 ## 素材授權
 

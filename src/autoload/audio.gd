@@ -93,6 +93,8 @@ func stop_music() -> void:
 	_music.stop()
 
 func _notification(what: int) -> void:
+	if _music == null:
+		return  # focus/pause notifications can arrive before _ready
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
 			if OS.has_feature("mobile") or OS.has_feature("web"):

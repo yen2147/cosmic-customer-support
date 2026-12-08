@@ -129,3 +129,6 @@ func _notification(what: int) -> void:
 			_settings_open = null
 		elif current_name != "title":
 			open_settings()
+		else:
+			Game.save_meta()
+			get_tree().quit()  # Back on the title screen leaves the app (Android convention)
