@@ -32,7 +32,7 @@ func build() -> void:
 	var sub := UI.label(Loc.UI["subtitle"][0] + "  ·  " + Loc.UI["title"][1], 22, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(sub)
-	var genre := UI.label("Swing-action roguelite" if Loc.lang == "en" else "繩索擺盪動作 · Roguelite", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var genre := UI.label("Top-down flight action roguelite" if Loc.lang == "en" else "高空飛行砍殺 · Roguelite", 17, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(genre)
 	var chars := HBoxContainer.new()
 	chars.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -64,7 +64,7 @@ func build() -> void:
 	pitch.add_child(pv)
 	var en := Loc.lang == "en"
 	var lines := [
-		["i_cord", "Swing on your ID lanyard and slash GIANT complaints. Chain cuts for COMBOS." if en else "用識別證繩索擺盪，砍掉巨型客訴，衝高連段"],
+		["i_cord", "Fly 360° over the city and slash GIANT complaints. Chain cuts for COMBOS." if en else "在城市上空 360° 自由飛行，砍掉巨型客訴，衝高連段"],
 		["i_glitch", "Break reality to 100 and rewrite a law of physics." if en else "把現實搞壞到 100，就能改寫一條物理法則"],
 		["n_boss", "Climb the floors and beat the boss: the Eternal Monday." if en else "一路往上，打倒魔王「永恆星期一」"],
 	]
@@ -160,9 +160,9 @@ func _handbook() -> void:
 	var en := Loc.lang == "en"
 	var body := ""
 	if en:
-		body = "GOAL: climb the floors and survive the final raid: the Eternal Monday.\n\n1. Complaints have become GIANTS walking toward the Customer Center.\n2. Touch & HOLD near a glowing ring to fire your ID-lanyard rope and reel in (burns coffee). RELEASE to fly.\n3. Fly THROUGH a glowing ticket while your trail is GOLD to cut it. Cut them all to resolve the giant.\n4. Chain cuts for a COMBO. Red circle = a swat coming: get out!\n5. Giants reaching the Center, and hits, cost SANITY. 0 Sanity = fired.\n6. Each shift has a timer and a QUOTA of giants. More stars = better rewards.\n7. Hits and time raise REALITY GLITCH; at 100, rewrite a law of physics.\n8. Between shifts, collect perks and upgrade your gear."
+		body = "GOAL: climb the floors and survive the final raid: the Eternal Monday.\n\n1. Complaints have become GIANTS walking in from every side toward the Customer Center.\n2. Drag anywhere for a joystick and fly in any direction. DASH auto-aims at a weak point; hold GRAPPLE to orbit a giant (both burn coffee).\n3. Fly THROUGH a glowing ticket while your trail is GOLD to cut it. Cut them all to resolve the giant.\n4. Chain cuts for a COMBO. Red circle = a swat coming: get out!\n5. Giants reaching the Center, and hits, cost SANITY. 0 Sanity = fired.\n6. Each shift has a timer and a QUOTA of giants. More stars = better rewards.\n7. Hits and time raise REALITY GLITCH; at 100, rewrite a law of physics.\n8. Between shifts, collect perks and upgrade your gear."
 	else:
-		body = "目標：一路往上，撐過最終戰「永恆星期一」。\n\n1. 客訴膨脹成「巨人」，正走向客服中心。\n2. 按住光圈附近＝射出識別證繩索拉過去（耗咖啡），放開＝飛出去。\n3. 軌跡變「金色」時穿過發光的弱點就能砍掉；砍光弱點＝解決巨人。\n4. 連續砍中會累積「連段」。紅色圓圈＝巨人要拍你，快離開！\n5. 巨人踩到客服中心、被打中都會扣「理智」，歸零就被開除。\n6. 每班有時間限制和「業績目標」（要解決幾個巨人），星星越多獎勵越好。\n7. 被打中和時間會讓「現實崩壞」上升，滿 100 可以改寫一條物理法則。\n8. 班與班之間收集辦公小物、升級裝備。"
+		body = "目標：一路往上，撐過最終戰「永恆星期一」。\n\n1. 客訴膨脹成「巨人」，從四面八方走向中央的客服中心。\n2. 在畫面上拖曳出現搖桿，往 360° 任意方向飛；「衝刺」自動瞄準弱點，按住「鉤索」繞著巨人轉（都會耗咖啡）。\n3. 軌跡變「金色」時穿過發光的弱點就能砍掉；砍光弱點＝解決巨人。\n4. 連續砍中會累積「連段」。紅色圓圈＝巨人要拍你，快離開！\n5. 巨人踩到客服中心、被打中都會扣「理智」，歸零就被開除。\n6. 每班有時間限制和「業績目標」（要解決幾個巨人），星星越多獎勵越好。\n7. 被打中和時間會讓「現實崩壞」上升，滿 100 可以改寫一條物理法則。\n8. 班與班之間收集辦公小物、升級裝備。"
 	Overlays.info(overlay_parent(), Loc.t("how_to"), body, "i_lanyard")
 
 

@@ -92,7 +92,7 @@ func _draw() -> void:
 	var nxt := ""
 	var en := Loc.lang == "en"
 	if target < 30:
-		nxt = "Hits, stomps & time raise it · at 30: gravity wobbles" if en else "被打中、中心被踩、時間會讓它上升 · 到 30：重力不穩"
+		nxt = "Hits, stomps & time raise it · at 30: turbulence" if en else "被打中、中心被踩、時間會讓它上升 · 到 30：亂流"
 	elif target < 60:
 		nxt = "At 60: score ×1.5 (giants walk faster)" if en else "到 60：分數 ×1.5（巨人走更快）"
 	elif target < 90:

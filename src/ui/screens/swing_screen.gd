@@ -1,7 +1,9 @@
 extends "res://src/ui/screens/screen_base.gd"
-## 巨型奧客來襲 — the swing-action shift screen.
-## Layout (both orientations): top bar, HUD, glitch meter, the arena (camera follows you), and a
-## gauge strip (coffee, speed vs. cut threshold, combo). Touch the arena to fire your rope.
+## 巨型奧客來襲 — the top-down flight shift screen (v0.8).
+## Layout (both orientations): top bar, HUD, glitch meter, the 2.5D arena (camera follows you), and a
+## gauge strip (coffee, speed vs. cut threshold, combo). Left thumb: floating joystick (360° flight);
+## right thumb: DASH (auto-aimed slash) and GRAPPLE (hold to orbit a giant). Keyboard: WASD/arrows,
+## Space/J = dash, Shift/K = grapple.
 
 const ArenaView = preload("res://src/ui/widgets/arena_view.gd")
 const GlitchMeter = preload("res://src/ui/widgets/glitch_meter.gd")
@@ -50,8 +52,10 @@ func build() -> void:
 	arena = ArenaView.new()
 	arena.sh = sh
 	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena.pressed_at.connect(_on_press)
-	arena.released.connect(_on_release)
+	arena.move_changed.connect(_on_stick)
+	arena.dash_pressed.connect(_on_dash)
+	arena.grapple_down.connect(_on_grapple_down)
+	arena.grapple_up.connect(_on_release)
 	vb.add_child(arena)
 	vb.add_child(_gauge_row())
 	fx = Control.new()
@@ -215,6 +219,9 @@ func _paused() -> bool:
 func _process(delta: float) -> void:
 	if sh == null:
 		return
+	if arena != null:
+		arena.input_enabled = _state == "play" and sh.phase == "play" and not _paused()
+	_poll_keys()
 	if _state == "countdown":
 		if _paused():
 			return
@@ -240,6 +247,8 @@ func _process(delta: float) -> void:
 			_tr_tick(delta)
 	elif _paused() and sh.holding:
 		sh.release()
+	if _paused() and arena != null:
+		arena.release_all()
 	_drain_events()
 	_sync_hud()
 
@@ -273,6 +282,13 @@ func _handle(e: Dictionary) -> void:
 			arena.on_hook()
 			Audio.sfx("whoosh", 0.12, -5.0)
 			_buzz(8)
+		"dash":
+			arena.on_dash()
+			Audio.sfx_pitch("whoosh", 1.15 if e.get("aimed", false) else 0.95, -3.0)
+			_buzz(12)
+		"tired":
+			Overlays.float_number(fx, "No coffee!" if en else "咖啡不夠！", UI.C_DIM, _g(e["at"]))
+			Audio.sfx("block", 0.0, -8.0)
 		"miss":
 			arena.on_miss(e["at"])
 			Audio.sfx("error", 0.0, -10.0)
@@ -309,8 +325,9 @@ func _handle(e: Dictionary) -> void:
 			Overlays.float_number(fx, "In order!" if en else "照編號順序！", UI.C_WARN, _g(e["at"]))
 			Audio.sfx("error", 0.0, -6.0)
 		"resolve":
-			arena.on_resolve(String(e["id"]), float(e["x"]), float(e["h"]), true)
-			var at := _g(Vector2(float(e["x"]), sh.GROUND - float(e["h"]) * 0.6))
+			var rp := Vector2(float(e["x"]), float(e["y"]))
+			arena.on_resolve(String(e["id"]), rp, float(e["h"]), true)
+			var at := _g(rp)
 			Overlays.float_number(fx, "+%d" % int(e["score"]), UI.C_GOLD, at, true)
 			Overlays.float_number(fx, "$+%d" % int(e["pay"]), UI.C_GOOD, at + Vector2(0, 42))
 			Audio.sfx("coin")
@@ -344,7 +361,8 @@ func _handle(e: Dictionary) -> void:
 		"snap":
 			Audio.sfx("debuff", 0.1, -6.0)
 		"stomp":
-			arena.on_resolve(String(sh.find(int(e["uid"]))["id"]) if sh.find(int(e["uid"])) != null else "monday_clone", float(e["x"]), 320.0, false)
+			var sg = sh.find(int(e["uid"]))
+			arena.on_resolve(String(sg["id"]) if sg != null else "monday_clone", Vector2(float(e["x"]), float(e["y"])), float(sg["h"]) if sg != null else 320.0, false)
 			Overlays.toast(fx, ("A giant stomped the Center! -%d Sanity" if en else "巨人踩到客服中心！-%d 理智") % int(e["stress"]), UI.C_HP)
 			Audio.sfx("death")
 			Game.main.shake(14.0)
@@ -496,16 +514,63 @@ func _draw_gauges(c: Control) -> void:
 
 # ------------------------------------------------------------------ input
 
-func _on_press(world: Vector2) -> void:
-	if _state != "play" or sh.phase != "play" or _paused():
+func _can_act() -> bool:
+	return sh != null and _state == "play" and sh.phase == "play" and not _paused()
+
+func _on_stick(dir: Vector2) -> void:
+	if sh == null:
+		return
+	if not _can_act() or (Game.training and not _tr_move_ok()):
+		sh.set_move(Vector2.ZERO)
+		return
+	sh.set_move(dir)
+
+func _on_dash() -> void:
+	if not _can_act():
 		return
 	if Game.training and not _tr_press_ok():
 		return
-	sh.press(world)
+	sh.dash()
+
+func _on_grapple_down() -> void:
+	if not _can_act():
+		return
+	if Game.training and not _tr_press_ok():
+		return
+	sh.grapple_press()
 
 func _on_release() -> void:
 	if sh != null and sh.holding:
 		sh.release()
+
+## Keyboard play (desktop browsers): WASD/arrows move, Space/J dash, Shift/K grapple.
+var _kb_move := false
+var _kb_dash := false
+var _kb_grap := false
+func _poll_keys() -> void:
+	if sh == null or not is_visible_in_tree():
+		return
+	var v := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): v.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): v.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y += 1.0
+	if v != Vector2.ZERO:
+		_kb_move = true
+		_on_stick(v.normalized())
+	elif _kb_move:
+		_kb_move = false
+		_on_stick(Vector2.ZERO)
+	var dk := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_J)
+	if dk and not _kb_dash:
+		_on_dash()
+	_kb_dash = dk
+	var gk := Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_K)
+	if gk and not _kb_grap:
+		_on_grapple_down()
+	elif not gk and _kb_grap:
+		_on_release()
+	_kb_grap = gk
 
 # ------------------------------------------------------------------ overlays
 
@@ -591,7 +656,7 @@ func _show_intro() -> void:
 	var news := _new_giant_note()
 	if news != "":
 		pv.add_child(UI.wrap_label(news, 18, UI.C_ACCENT))
-	pv.add_child(UI.wrap_label("Touch & hold near a ring to swing, release to fly. Fly THROUGH glowing tickets while your trail is GOLD!" if en else "按住光圈附近＝射繩拉近，放開＝飛出去。軌跡變「金色」時穿過發光的弱點就能砍！", 17, UI.C_DIM))
+	pv.add_child(UI.wrap_label("Left thumb: drag anywhere to fly in any direction. Right: DASH slashes the nearest weak point; hold GRAPPLE to orbit a giant. Keyboard: WASD + Space / Shift." if en else "左手：在畫面任意處拖曳＝往 360° 任意方向飛。右手：「衝刺」自動瞄準附近弱點砍下去；按住「鉤索」繞著巨人轉。鍵盤：WASD＋空白鍵／Shift。", 17, UI.C_DIM))
 	vb.add_child(p)
 	var go := UI.button("Go!" if en else "出動！", func():
 		_close_modal()
@@ -750,23 +815,23 @@ func _show_help() -> void:
 	vb.add_child(UI.label("How to fight giants" if en else "怎麼對付巨人", 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var lines := []
 	if en:
-		lines = ["1. Touch & HOLD near a glowing ring (lamp, or a giant's head/shoulders) to fire your rope and reel in. Holding burns COFFEE.",
-			"2. RELEASE to let go and fly with your momentum. Coffee refills while you're not reeling (faster on the ground).",
-			"3. Fly THROUGH a glowing ticket (weak point) while your trail is GOLD (speed past the red notch) to cut it.",
+		lines = ["1. Drag anywhere on the left side: a joystick appears. Fly in any of 360° over the city (keyboard: WASD / arrows).",
+			"2. DASH (big button, Space) bursts forward and auto-aims at a weak point near your stick direction. Costs COFFEE.",
+			"3. Fly THROUGH a glowing ticket while your trail is GOLD (speed past the red notch) to cut it. Hold GRAPPLE (Shift) to hook a giant and orbit it — push the stick sideways to speed up.",
 			"4. Cut all of a giant's tickets to resolve it. Faster cuts and COMBOS score more; resolving far from the Center scores more.",
 			"5. Red circle = the giant is about to swat. Get out! Getting hit costs Sanity and breaks your combo.",
-			"6. Giants that reach the Customer Center (left) stomp it: big Sanity loss. Watch the minimap at the top.",
+			"6. Giants walk in from every side toward the Customer Center in the middle and stomp it: big Sanity loss. Edge arrows and the minimap show where they are.",
 			"7. Numbered tickets (VIP) must be cut IN ORDER. Steel tickets need 2 cuts and more speed.",
-			"8. Glitch: 30 gravity wobbles · 60 score ×1.5 · 90 ×2 · 100 rewrite a law of physics!"]
+			"8. Glitch: 30 turbulence pushes you · 60 score ×1.5 · 90 ×2 · 100 rewrite a law of physics!"]
 	else:
-		lines = ["1. 按住光圈附近（吊燈，或巨人的頭和肩膀）＝射出繩索拉過去。按住會消耗「咖啡」。",
-			"2. 放開＝鬆繩，帶著速度飛出去。沒在拉的時候咖啡會回復（站在地上更快）。",
-			"3. 軌跡變「金色」（速度超過紅線）時，穿過發光的弱點就能砍掉它。",
+		lines = ["1. 在畫面上拖曳會出現搖桿，可以在城市上空往 360° 任意方向飛（鍵盤：WASD／方向鍵）。",
+			"2. 「衝刺」（大按鈕、空白鍵）＝瞬間加速，會自動瞄準搖桿方向附近的弱點。消耗「咖啡」，咖啡會自動回復。",
+			"3. 軌跡變「金色」（速度超過紅線）時穿過發光的弱點就能砍掉它。按住「鉤索」（Shift）勾住巨人繞圈，搖桿往側面推會越轉越快。",
 			"4. 砍光一個巨人的弱點＝解決它。速度越快、連段越高分數越高；離客服中心越遠解決分數越高。",
 			"5. 紅色圓圈＝巨人要拍你了，快離開！被打中扣理智、斷連段。",
-			"6. 巨人走到左邊的客服中心會踩下去：大扣理智。看上方的小地圖掌握位置。",
+			"6. 巨人從四面八方走向正中央的客服中心，踩到會大扣理智。畫面邊緣的箭頭和右上角小地圖會標出位置。",
 			"7. 有編號的弱點（VIP）要「依順序」砍。鋼鐵弱點要砍 2 下、速度要更快。",
-			"8. 崩壞：30 重力不穩・60 分數 ×1.5・90 ×2・100 改寫一條物理法則！"]
+			"8. 崩壞：30 亂流把你吹偏・60 分數 ×1.5・90 ×2・100 改寫一條物理法則！"]
 	var p := UI.panel(Color("231d3a"), 4)
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 6)
@@ -792,40 +857,28 @@ var _tr_g := -1     # uid of the current practice giant
 func _tr_text(i: int) -> Array:
 	## [zh, en, button?]
 	match i:
-		0: return ["客訴膨脹成巨人了！你是客服專員，腰上的識別證可以當繩索用。先學怎麼飛。", "Complaints have swollen into GIANTS! Your ID lanyard doubles as a grappling rope. Let's learn to fly.", true]
-		1: return ["按住發光的光圈（吊燈）＝射繩並把你拉過去。按住它！", "Touch and HOLD the glowing ring (a lamp) to fire your rope and reel in. Hold it!", false]
-		2: return ["很好！現在「放開」，你會帶著速度飛出去。在空中再按別的光圈就能連續擺盪。", "Now RELEASE to fly with your momentum. Grab another ring mid-air to keep swinging.", false]
-		3: return ["巨人身上發光的「客訴單」是弱點。軌跡變「金色」（速度夠快）時穿過它就能砍！從遠一點的地方拉過去。", "Glowing TICKETS are weak points. Fly THROUGH one while your trail is GOLD (fast enough) to cut it! Pull in from farther away.", false]
-		4: return ["解決了！巨人會往左邊的客服中心走，走到就會踩下去扣你理智。砍光它所有弱點！巨人的頭和肩膀也能勾。", "Resolved! Giants walk to the Customer Center on the left and stomp it. Cut ALL their tickets! You can also hook a giant's head and shoulders.", false]
-		5: return ["小心！巨人身上出現「紅色圓圈」＝它要拍你了。立刻飛離圓圈！", "Careful! A RED CIRCLE means the giant is about to swat. Fly out of it!", false]
-		6: return ["按住會消耗下方的「咖啡」，沒在拉時會慢慢回復。速度條的紅線＝砍得動的速度。", "Holding burns COFFEE (bottom bar); it refills when you let go. The red notch on the Speed bar = cutting speed.", true]
+		0: return ["客訴膨脹成巨人了！你是會飛的客服專員，在城市上空巡邏。先學怎麼飛。", "Complaints have swollen into GIANTS! You're a flying support agent patrolling above the city. Let's learn to fly.", true]
+		1: return ["用左手在畫面上「拖曳」會出現搖桿，往任何方向推就能飛。繞一圈試試！（鍵盤：WASD）", "DRAG anywhere on the screen: a joystick appears. Push it in any direction to fly. Try a loop! (Keyboard: WASD)", false]
+		2: return ["很好！按右下的「衝刺」大按鈕＝瞬間加速。（鍵盤：空白鍵）", "Nice! Tap the big DASH button (bottom right) for a burst of speed. (Keyboard: Space)", false]
+		3: return ["巨人身上發光的「客訴單」是弱點。朝它推搖桿再按「衝刺」，會自動瞄準、軌跡變金色穿過去就能砍！", "Glowing TICKETS are weak points. Push toward one and DASH: it auto-aims, and a GOLD trail through it cuts it!", false]
+		4: return ["解決了！巨人會往中央的客服中心走。按住「鉤索」勾住巨人繞圈，搖桿往側面推越轉越快，一圈砍好幾個！", "Resolved! Giants walk to the Center in the middle. HOLD Grapple to hook a giant and orbit it; push the stick sideways to speed up and cut several in one loop!", false]
+		5: return ["小心！地上出現「紅色圓圈」＝巨人要拍你了。立刻飛離圓圈！", "Careful! A RED CIRCLE on the ground means the giant is about to swat. Fly out of it!", false]
+		6: return ["衝刺和鉤索會消耗下方的「咖啡」，會自動回復。速度條的紅線＝砍得動的速度。", "Dash and grapple burn COFFEE (bottom bar); it refills by itself. The red notch on the Speed bar = cutting speed.", true]
 		7: return ["被打中、巨人踩到中心、時間流逝都會讓「現實崩壞」上升。滿 100 就能改寫物理法則！來試一次。", "Hits, stomps and time raise REALITY GLITCH. At 100 you rewrite a law of physics! Try it.", true]
-		8: return ["這就是值班！每班有時間限制和「業績目標」（要解決幾個巨人），星星越多獎勵越好。出動吧！", "That's a shift! Each has a timer and a QUOTA of giants. More stars, better rewards. Let's go!", true]
+		8: return ["這就是值班！巨人會從四面八方來，看邊緣箭頭和小地圖。每班有時間限制和「業績目標」，星星越多獎勵越好。出動吧！", "That's a shift! Giants come from every side: watch the edge arrows and minimap. Each shift has a timer and a QUOTA. More stars, better rewards. Let's go!", true]
 	return ["", "", true]
-
-func _tr_anchor_hint() -> Vector2:
-	# The static ring that is in reach and ahead of the player.
-	var best := Vector2(-1, -1)
-	var bd := 1e9
-	for a in sh.anchor_list():
-		if int(a["giant"]) >= 0:
-			continue
-		var p: Vector2 = a["pos"]
-		var d: float = p.distance_to(sh.pos)
-		if d <= sh.rope_range() * 0.9 and p.x > sh.pos.x and d < bd:
-			bd = d
-			best = p
-	return best
 
 func _tr_target(i: int) -> Array:
 	## [global point, below]
 	var mid := Vector2(Platform.logical_size().x / 2.0, Platform.logical_size().y * 0.3)
 	match i:
 		1:
-			var a := _tr_anchor_hint()
-			if a.x >= 0.0:
-				return [_g(a) + Vector2(0, 24), true]
-		3, 4, 5:
+			return [arena.global_position + Vector2(arena.size.x * 0.3, arena.size.y * 0.7), false]
+		2:
+			return [arena.global_position + arena.dash_center() - Vector2(0, arena.dash_radius()), false]
+		4:
+			return [arena.global_position + arena.grapple_center() - Vector2(0, arena.grapple_radius()), false]
+		3, 5:
 			var g = sh.find(_tr_g)
 			if g != null:
 				for p in g["points"]:
@@ -853,12 +906,18 @@ func _tr_show() -> void:
 	if tx[2]:
 		btn = ("Start!" if Loc.lang == "en" else "出動！") if _tr == 8 else ("Next" if Loc.lang == "en" else "下一步")
 	_coach.show_step(tx[1] if Loc.lang == "en" else tx[0], tg[0], btn, mini(_tr + 1, TR_STEPS), TR_STEPS, tg[1], box_y)
-	arena.highlight_world = _tr_anchor_hint() if _tr == 1 else Vector2(-1, -1)
 
-func _tr_spawn(n: int, x: float, walk: float) -> void:
-	var g: Dictionary = sh.spawn_giant("trainee", x, n)
+## Put a practice giant `dist` ahead of the player (along its facing), kept inside the map.
+func _tr_spawn(n: int, dist: float, walk: float) -> void:
+	var at: Vector2 = sh.pos + sh.facing * dist
+	if at.distance_to(sh.CENTER) < sh.BASE_R + 260.0:
+		at = sh.pos + (sh.pos - sh.CENTER).normalized() * dist
+	at = at.clamp(Vector2(160, 160), Vector2(sh.W - 160.0, sh.W - 160.0))
+	var g: Dictionary = sh.spawn_giant("trainee", at, n)
 	g["speed"] = walk
 	_tr_g = int(g["uid"])
+
+var _tr_flown0 := 0.0
 
 func _tr_next() -> void:
 	Audio.sfx("click")
@@ -866,6 +925,7 @@ func _tr_next() -> void:
 		0:
 			sh.attacks_on = false
 			_tr = 1
+			_tr_flown0 = sh.flown
 		6:
 			_tr = 7
 		7:
@@ -881,47 +941,46 @@ func _tr_next() -> void:
 			return
 	_tr_show()
 
-## Re-point the coach as things move (camera, walking giant).
+## Re-point the coach as things move (camera, walking giant); check the flying step.
 func _tr_tick(delta: float) -> void:
 	_tr_wait += delta
-	if _coach != null and is_instance_valid(_coach) and _tr in [1, 3, 4, 5] and _tr_wait > 0.1:
+	if _coach != null and is_instance_valid(_coach) and _tr in [3, 4, 5] and _tr_wait > 0.1:
 		_tr_wait = 0.0
 		var tg := _tr_target(_tr)
 		_coach.move_target(tg[0], tg[1])
-		if _tr == 1:
-			arena.highlight_world = _tr_anchor_hint()
+	if _tr == 1 and sh.flown - _tr_flown0 > 420.0:
+		_tr = 2
+		_tr_show()
 	if _tr == 5:
 		var g = sh.find(_tr_g)
-		if g != null and float(g["tele"]) <= 0.0 and absf(sh.pos.x - float(g["x"])) < float(g["h"]) * 0.9:
+		if g != null and float(g["tele"]) <= 0.0 and sh.pos.distance_to(sh.giant_pos(g)) < sh.body_r(g) * 2.4:
 			g["attack_t"] = minf(float(g["attack_t"]), 0.3)
 
 func _tr_event(e: Dictionary) -> void:
 	var t := String(e["type"])
 	match _tr:
-		1:
-			if t == "hook":
-				_tr = 2
-				_tr_show()
 		2:
-			if t == "release":
+			if t == "dash":
 				_tr = 3
-				_tr_spawn(1, minf(sh.W - 80.0, sh.pos.x + 330.0), 0.0)
+				_tr_spawn(1, 380.0, 0.0)
 				_tr_show()
 		3:
 			if t == "slow":
-				_tr_nudge("Too slow! Pull in from farther away so your trail turns GOLD." if Loc.lang == "en" else "太慢了！從遠一點的地方拉過去，讓軌跡變金色。")
+				_tr_nudge("Too slow! DASH right before you reach it so your trail is GOLD." if Loc.lang == "en" else "太慢了！靠近時按「衝刺」，讓軌跡變金色再穿過去。")
 			elif t == "resolve":
 				_tr = 4
-				_tr_spawn(3, minf(sh.W - 80.0, sh.pos.x + 520.0), 14.0)
+				_tr_spawn(3, 420.0, 12.0)
 				_tr_show()
 		4:
+			if t == "miss":
+				_tr_nudge("Get closer to the giant, then hold Grapple." if Loc.lang == "en" else "再靠近巨人一點，然後按住「鉤索」。")
 			if t == "resolve":
 				_tr = 5
-				_tr_spawn(2, minf(sh.W - 80.0, sh.pos.x + 400.0), 10.0)
+				_tr_spawn(2, 400.0, 8.0)
 				sh.attacks_on = true
 				_tr_show()
 			elif t == "stomp":
-				_tr_spawn(3, sh.W - 80.0, 14.0)
+				_tr_spawn(3, 420.0, 12.0)
 		5:
 			if t == "swing":
 				_tr_nudge("That's a swat. Keep cutting and stay out of red circles!" if Loc.lang == "en" else "這就是拍擊！繼續砍，記得避開紅圈！")
@@ -934,11 +993,15 @@ func _tr_event(e: Dictionary) -> void:
 				_tr = 8
 				_tr_show.call_deferred()
 
+## Dash / grapple are taught from step 2; reading steps block them.
 func _tr_press_ok() -> bool:
-	if _tr == 0 or _tr == 6 or _tr == 7 or _tr == 8:
+	if _tr in [0, 1, 6, 7, 8]:
 		_tr_nudge("Read Lil' Print's tip first ↑" if Loc.lang == "en" else "先看小印的說明喔")
 		return false
 	return true
+
+func _tr_move_ok() -> bool:
+	return not (_tr in [0, 6, 7, 8])
 
 func _tr_nudge(text: String) -> void:
 	Audio.sfx("error", 0.0, -6.0)

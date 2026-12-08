@@ -1,30 +1,42 @@
 extends RefCounted
-## One shift of 巨型奧客來襲 — pure, deterministic, real-time swing-action logic (no nodes).
-## The UI calls tick(dt) every frame and press(world_point)/release() on touch, then drains
-## `events` to animate. Same seed + same inputs = same shift.
+## One shift of 巨型奧客來襲 — pure, deterministic, real-time logic (no nodes).
+## v0.8 "高空飛行": a top-down city map you fly over in any direction (360°).
+## The UI calls tick(dt) every frame plus set_move(dir) / dash() / grapple_press() /
+## grapple_release(), then drains `events` to animate. Same seed + same inputs = same shift.
 ##
-## Core loop: giants walk from the right toward the Customer Center on the left. Tap near a
-## lamp, sign or a giant's head/shoulder to fire your rope; HOLD to reel in (burns coffee),
-## RELEASE to fly. Fly THROUGH a glowing weak point faster than your blade's threshold to cut
-## it. Cut all of a giant's weak points to resolve it. Cuts chain into a COMBO multiplier.
-## Giants swat at you (red warning zone) and stomp the Center if they reach it: both cost Sanity.
+## Map: a square city with the Customer Center in the MIDDLE. Giants walk in from every side.
+## You fly at "flight altitude" (all play happens on one plane; height is only drawn).
+## - Joystick: fly in any direction.
+## - DASH: a burst of speed (costs coffee). While your speed is above the blade's threshold your
+##   trail is GOLD: fly THROUGH a glowing weak point to cut it. Dash auto-aims at a nearby point.
+## - GRAPPLE (hold): hook the nearest giant and swing around it on the rope; holding reels in
+##   (burns coffee). Weak points ring each giant, so orbiting slices several in one lap.
+## Cut all of a giant's weak points to resolve it. Cuts chain into a COMBO multiplier.
+## Giants swat (red warning zone) and stomp the Center if they reach it: both cost Sanity.
 ## Time and hits raise Reality Glitch; at 100 you rewrite a law of physics for the shift.
 
 const Desk = preload("res://src/data/desk.gd")
 const Rng = preload("res://src/core/rng.gd")
 
-const W := 1500.0
-const GROUND := 760.0
-const BASE_X := 150.0
-const PR := 14.0               # player radius
+const W := 2400.0              # map is W × W
+const CENTER := Vector2(1200.0, 1200.0)
+const BASE_R := 130.0          # Customer Center footprint radius
+const SPAWN_R := 1080.0        # giants appear on this ring around the Center
+const PR := 16.0               # player radius
 const WR := 24.0               # weak point radius (drawn)
-const HIT_PAD := 14.0          # extra cut reach beyond PR + WR (fingers are imprecise)
-const TAP_RADIUS := 260.0      # tap within this of an in-range anchor = that anchor
+const HIT_PAD := 16.0          # extra cut reach beyond PR + WR (fingers are imprecise)
 const MAGNET_R := 150.0        # fast flight bends toward an active weak point this close
-const GRAV := 1500.0
 const STEP := 1.0 / 120.0
-const DRAIN := 22.0            # coffee per second while reeling
-const MAX_SPEED := 1750.0
+const FLY_SPEED := 330.0       # cruising speed with the joystick fully pushed
+const FLY_ACCEL := 1500.0
+const DASH_SPEED := 820.0
+const DASH_DRAG := 3.2         # how fast dash speed bleeds back to cruising (per second, exp)
+const DASH_COST := 16.0
+const DASH_CD := 0.3
+const DASH_AIM_R := 340.0      # dash auto-aims at an active weak point this close…
+const DASH_AIM_DEG := 55.0     # …within this angle of the stick direction
+const DRAIN := 22.0            # coffee per second while reeling the grapple
+const MAX_SPEED := 1500.0
 const COMBO_WINDOW := 4.5
 const MAX_MULT := 4.0
 const GLITCH_HIT := 12.0
@@ -32,6 +44,9 @@ const GLITCH_STOMP := 10.0
 const GLITCH_AFTER_REWRITE := 20.0
 const CUT_SCORE := 12.0
 const RESOLVE_SCORE := 40.0
+## Weak-point layout around a giant: [angle deg, radius × body radius]. A ring, so an orbit on the
+## grapple sweeps through them; inner and outer spots so reeling in matters.
+const RING := [[-90, 1.05], [-45, 1.5], [0, 1.05], [45, 1.5], [90, 1.05], [135, 1.5], [180, 1.05], [225, 1.5], [-67, 1.9], [113, 1.9]]
 
 var rng: Rng
 var kind := "battle"           # battle | elite | boss | training
@@ -68,20 +83,23 @@ var events: Array = []
 var result := {}
 
 # Player.
-var pos := Vector2(BASE_X + 70.0, GROUND - PR)
+var pos := CENTER + Vector2(0, BASE_R + 90.0)
 var vel := Vector2.ZERO
-var hook := -1                 # anchor id or -1
+var move_dir := Vector2.ZERO   # joystick, length 0..1
+var facing := Vector2(0, -1)
+var hook := -1                 # giant uid or -1
 var hook_pos := Vector2.ZERO
 var rope_len := 0.0
 var holding := false
 var coffee := 100.0
 var coffee_max := 100.0
-var on_ground := true
 var invuln := 0.0
-var air_time := 0.0
-var zip_cd := 0.0
+var dash_cd := 0.0
+var flown := 0.0               # distance flown (tutorial)
+var dash_lock := 0.0           # seconds an aimed dash keeps homing on its weak point
+var _dash_g := -1
+var _dash_p := -1
 
-var anchors_static: Array = []  # Vector2
 var giants: Array = []
 var shots: Array = []           # {pos, vel, life}
 
@@ -109,7 +127,7 @@ func _init(opts: Dictionary = {}) -> void:
 	match kind:
 		"elite":
 			duration = 75.0
-			quota_n = 5 + (floor_n * 4) / 10
+			quota_n = 7 + (floor_n * 5) / 10
 			_schedule = [[3.0, "courier"], [38.0, "courier"]]
 		"boss":
 			duration = 120.0
@@ -121,7 +139,7 @@ func _init(opts: Dictionary = {}) -> void:
 			quota_n = 1
 		_:
 			duration = 60.0
-			quota_n = 3 + (floor_n * 5) / 10
+			quota_n = 4 + (floor_n * 6) / 10
 	if bool(opts.get("overtime", false)) and kind != "training":
 		quota_n += 1
 	if has("overtime_clock"):
@@ -137,17 +155,6 @@ func _init(opts: Dictionary = {}) -> void:
 		_hurt(4)
 	if has("auto_stamper"):
 		_auto["auto_stamper"] = 8.0
-	_make_anchors()
-
-func _make_anchors() -> void:
-	anchors_static = [Vector2(40, 420), Vector2(120, 330)]
-	var x := 260.0
-	var hi := false   # first ring low, so one is always in reach from the start
-	while x < W - 60.0:
-		var y := (170.0 + rng.randf() * 120.0) if hi else (320.0 + rng.randf() * 130.0)
-		anchors_static.append(Vector2(x + (rng.randf() - 0.5) * 50.0, y))
-		x += 125.0 + rng.randf() * 45.0
-		hi = not hi
 
 func has(perk: String) -> bool:
 	return perks.has(perk)
@@ -171,19 +178,26 @@ func rope_range() -> float:
 	return r * (1.25 if has("long_rope") else 1.0)
 
 func pull_force() -> float:
-	var p := Desk.tool_val("rope", "pull", tools["rope"])
+	var p := Desk.tool_val("rope", "pull", tools["rope"]) * 0.45
 	return p * (1.15 if has("long_rope") else 1.0)
 
-func gravity() -> float:
-	var g := GRAV
-	if glitch_tier >= 1:
-		g *= 1.0 + 0.2 * sin(t * 1.7)
-	if rules.has("low_gravity"):
-		g *= 0.4
-	return g
+func fly_speed() -> float:
+	return FLY_SPEED * (1.4 if rules.has("low_gravity") else 1.0)
+
+## Turbulence (glitch tier 1+): a slowly turning push.
+func wind() -> Vector2:
+	if glitch_tier < 1:
+		return Vector2.ZERO
+	return Vector2(cos(t * 0.6), sin(t * 0.9)) * 110.0
 
 func pulling() -> bool:
 	return holding and hook >= 0 and (coffee > 0.0 or rules.has("free_coffee"))
+
+func dash_cost() -> float:
+	return 0.0 if rules.has("free_coffee") else DASH_COST * (0.7 if has("energy_drink") else 1.0)
+
+func can_dash() -> bool:
+	return dash_cd <= 0.0 and coffee >= dash_cost()
 
 func combo_mult() -> float:
 	var step := 0.25 if has("combo_badge") else 0.15
@@ -211,7 +225,8 @@ func star_targets() -> Array:
 	var fs := 1.0 + 0.15 * (floor_n - 1)
 	match kind:
 		"boss":
-			return [int(2600 * fs), int(4200 * fs)]
+			var bf := 1.0 + 0.03 * (floor_n - 1)
+			return [int(2800 * bf), int(4000 * bf)]
 		"elite":
 			return [int(1500 * fs), int(2500 * fs)]
 	return [int(900 * fs), int(1500 * fs)]
@@ -232,9 +247,16 @@ func find(uid: int):
 			return g
 	return null
 
-## World position of a weak point.
+func giant_pos(g: Dictionary) -> Vector2:
+	return Vector2(float(g["x"]), float(g["y"]))
+
+## Body radius on the map (weak points ring this).
+func body_r(g: Dictionary) -> float:
+	return float(g["h"]) * 0.28
+
+## Map position of a weak point.
 func point_pos(g: Dictionary, p: Dictionary) -> Vector2:
-	return Vector2(float(g["x"]) + float(p["ox"]), GROUND - float(p["oy"]))
+	return giant_pos(g) + Vector2(float(p["ox"]), float(p["oy"]))
 
 func point_visible(g: Dictionary, p: Dictionary) -> bool:
 	if g.get("special", "") == "blink":
@@ -263,94 +285,105 @@ func alive_points(g: Dictionary) -> int:
 			n += 1
 	return n
 
-## Every rope anchor: [{id, pos, giant}] (giant = uid or -1).
-func anchor_list() -> Array:
+## Giants the grapple can reach right now, nearest first.
+func grapple_targets() -> Array:
 	var out := []
-	for i in anchors_static.size():
-		out.append({"id": i, "pos": anchors_static[i], "giant": -1})
 	for g in giants:
-		var h := float(g["h"])
-		for k in Desk.GIANT_ANCHORS.size():
-			var a: Vector2 = Desk.GIANT_ANCHORS[k]
-			out.append({"id": 10000 + int(g["uid"]) * 4 + k, "pos": Vector2(float(g["x"]) + a.x * h, GROUND - a.y * h), "giant": int(g["uid"])})
+		var d := giant_pos(g).distance_to(pos)
+		if d <= rope_range() + body_r(g):
+			out.append(g)
+	out.sort_custom(func(a, b): return giant_pos(a).distance_to(pos) < giant_pos(b).distance_to(pos))
 	return out
 
-func anchor_pos(id: int):
-	if id < 10000:
-		return anchors_static[id] if id >= 0 and id < anchors_static.size() else null
-	var found = find((id - 10000) / 4)
-	if not (found is Dictionary):
-		return null
-	var gd: Dictionary = found
-	var a: Vector2 = Desk.GIANT_ANCHORS[(id - 10000) % 4]
-	return Vector2(float(gd["x"]) + a.x * float(gd["h"]), GROUND - a.y * float(gd["h"]))
-
-## Which anchor a tap at `at` would grab (-1 = none in range).
-func pick_anchor(at: Vector2) -> int:
-	## Finger-friendly: a tap never has to land ON a lamp. Any in-range anchor near the tap wins;
-	## otherwise the in-range anchor best matching the tap's DIRECTION (wide cone); otherwise the
-	## in-range anchor nearest the tap. Only "nothing in rope range at all" is a miss.
-	var rr := rope_range()
-	var near_id := -1
-	var near_d := 1e9
-	for a in anchor_list():
-		var ap: Vector2 = a["pos"]
-		if ap.distance_to(pos) > rr:
-			continue
-		var d := ap.distance_to(at)
-		if d < near_d:
-			near_d = d
-			near_id = int(a["id"])
-	if near_id < 0:
-		return -1
-	if near_d <= TAP_RADIUS:
-		return near_id
-	var dir := (at - pos).normalized()
-	if dir != Vector2.ZERO:
-		var best2 := -1
-		var best_s := -1e9
-		for a in anchor_list():
-			var ap2: Vector2 = a["pos"]
-			var dd := ap2.distance_to(pos)
-			if dd > rr or dd < 30.0:
+## Nearest cuttable weak point (any giant), or {} — used for dash auto-aim and the HUD.
+func nearest_point(max_d: float, dir: Vector2 = Vector2.ZERO, max_deg: float = 180.0) -> Dictionary:
+	var best := {}
+	var best_d := max_d
+	for g in giants:
+		for p in g["points"]:
+			if not point_active(g, p):
 				continue
-			var dt := (ap2 - pos).normalized().dot(dir)
-			if dt < cos(deg_to_rad(70.0)):
+			var off := point_pos(g, p) - pos
+			var d := off.length()
+			if d > best_d or d < 1.0:
 				continue
-			var s2 := dt - ap2.distance_to(at) / 2000.0
-			if s2 > best_s:
-				best_s = s2
-				best2 = int(a["id"])
-		if best2 >= 0:
-			return best2
-	return near_id
+			if dir != Vector2.ZERO and off.normalized().dot(dir) < cos(deg_to_rad(max_deg)):
+				continue
+			best_d = d
+			best = {"g": g, "p": p, "pos": point_pos(g, p)}
+	return best
 
 # ---------------------------------------------------------------- input
 
-## Touch down at a world point: fire the rope. Holding keeps reeling in.
-func press(at: Vector2) -> bool:
+## Joystick direction (length 0..1). Persistent until changed.
+func set_move(dir: Vector2) -> void:
+	move_dir = dir.limit_length(1.0)
+	if move_dir.length() > 0.2:
+		facing = move_dir.normalized()
+
+## Dash toward the stick (or facing). Auto-aims at a weak point close to that direction.
+func dash() -> bool:
+	if phase != "play":
+		return false
+	if not can_dash():
+		events.append({"type": "tired", "at": pos})
+		return false
+	var dir := move_dir.normalized() if move_dir.length() > 0.2 else facing
+	var tgt := nearest_point(DASH_AIM_R, dir, DASH_AIM_DEG)
+	if tgt.is_empty() and move_dir.length() <= 0.2:
+		tgt = nearest_point(DASH_AIM_R)   # stick released: aim at the closest point anywhere
+	var aimed := not tgt.is_empty()
+	if aimed:
+		dir = (Vector2(tgt["pos"]) - pos).normalized()
+	coffee = maxf(0.0, coffee - dash_cost())
+	dash_cd = DASH_CD
+	dash_lock = 0.0
+	if aimed and hook < 0:
+		# An aimed dash homes on its weak point at full speed, so it reliably slashes.
+		_dash_g = int(tgt["g"]["uid"])
+		_dash_p = tgt["g"]["points"].find(tgt["p"])
+		dash_lock = minf(0.5, pos.distance_to(Vector2(tgt["pos"])) / DASH_SPEED + 0.12)
+	var base := vel.dot(dir) if hook >= 0 else 0.0
+	vel = dir * maxf(DASH_SPEED, base + DASH_SPEED * 0.6)
+	facing = dir
+	events.append({"type": "dash", "at": pos, "dir": dir, "aimed": aimed})
+	return true
+
+## Hold: hook the nearest giant in reach (preferring one in the stick direction) and reel in.
+func grapple_press() -> bool:
 	if phase != "play":
 		return false
 	holding = true
-	var id := pick_anchor(at)
-	if id < 0:
-		events.append({"type": "miss", "at": at})
+	var cands := grapple_targets()
+	if cands.is_empty():
+		events.append({"type": "miss", "at": pos + facing * rope_range() * 0.6})
 		return false
-	hook = id
-	hook_pos = anchor_pos(id)
-	rope_len = maxf(30.0, hook_pos.distance_to(pos))
-	# Every hook gives a small free zip toward the anchor (0.5 s cooldown), so a tap always moves you.
-	if zip_cd <= 0.0 and rope_len > 40.0:
-		vel += (hook_pos - pos).normalized() * 330.0
-		zip_cd = 0.5
-	events.append({"type": "hook", "id": id, "at": hook_pos})
+	var pick: Dictionary = cands[0]
+	if move_dir.length() > 0.2:
+		var best_s := -1e9
+		for g in cands:
+			var off: Vector2 = giant_pos(g) - pos
+			var s: float = off.normalized().dot(move_dir.normalized()) - off.length() / 1500.0
+			if s > best_s:
+				best_s = s
+				pick = g
+	hook = int(pick["uid"])
+	hook_pos = giant_pos(pick)
+	rope_len = maxf(body_r(pick) * 0.9, hook_pos.distance_to(pos))
+	# A small free zip toward the giant, so a tap always does something.
+	vel += (hook_pos - pos).normalized() * 220.0
+	events.append({"type": "hook", "id": hook, "at": hook_pos})
 	return true
 
-func release() -> void:
+func grapple_release() -> void:
 	holding = false
 	if hook >= 0:
 		hook = -1
 		events.append({"type": "release", "speed": speed()})
+
+## Legacy names (training/tests): press = grapple, release = let go.
+func release() -> void:
+	grapple_release()
 
 func choose_rewrite(rule: String) -> void:
 	if phase != "rewrite" or not rewrite_choices.has(rule):
@@ -390,9 +423,9 @@ func force_rewrite(choices: Array) -> void:
 	hook = -1
 	events.append({"type": "rewrite", "choices": rewrite_choices.duplicate()})
 
-## Training/scripts: put a specific giant on the field. n = weak points (-1 = roll).
-func spawn_giant(id: String, x: float = -1.0, n: int = -1) -> Dictionary:
-	var g := _make(id, x if x >= 0.0 else W - 70.0, n)
+## Training/scripts: put a specific giant on the map. n = weak points (-1 = roll).
+func spawn_giant(id: String, at: Vector2 = Vector2(-1, -1), n: int = -1) -> Dictionary:
+	var g := _make(id, at if at.x >= 0.0 else _spawn_point(), n)
 	giants.append(g)
 	events.append({"type": "spawn", "uid": int(g["uid"])})
 	return g
@@ -410,7 +443,7 @@ func tick(dt: float) -> void:
 func _step(dt: float) -> void:
 	t += dt
 	invuln = maxf(0.0, invuln - dt)
-	zip_cd = maxf(0.0, zip_cd - dt)
+	dash_cd = maxf(0.0, dash_cd - dt)
 	for r in rules.keys():
 		if float(rules[r]) > 0.0:
 			rules[r] = float(rules[r]) - dt
@@ -445,30 +478,45 @@ func _step(dt: float) -> void:
 
 func _step_player(dt: float) -> void:
 	var p0 := pos
-	if hook >= 0:
-		var ap = anchor_pos(hook)
-		if ap == null:
-			hook = -1
-			events.append({"type": "snap"})
-		else:
-			hook_pos = ap
+	var hg = find(hook) if hook >= 0 else null
+	if hook >= 0 and hg == null:
+		hook = -1
+		events.append({"type": "snap"})
 	var reel := pulling()
+	if hook >= 0:
+		hook_pos = giant_pos(hg)
+		# On the rope: the stick pumps the swing, reeling pulls you in.
+		vel += move_dir * FLY_ACCEL * 0.7 * dt
+		if reel:
+			var d := hook_pos - pos
+			var dist := d.length()
+			if dist > 1.0:
+				vel += d / dist * pull_force() * dt
+		vel *= 1.0 - 0.25 * dt
+	else:
+		var sp := vel.length()
+		var lock_to := _dash_lock_target()
+		if dash_lock > 0.0 and lock_to.x >= 0.0:
+			dash_lock -= dt
+			vel = (lock_to - pos).normalized() * maxf(sp, DASH_SPEED)
+		elif sp > fly_speed() * 1.02:
+			# Dashing: speed bleeds back toward cruising; the stick bends the path a little.
+			var keep := maxf(fly_speed(), sp * exp(-DASH_DRAG * (0.6 if rules.has("low_gravity") else 1.0) * dt))
+			var dir := vel / sp
+			if move_dir.length() > 0.2:
+				dir = dir.rotated(clampf(dir.angle_to(move_dir), -3.0 * dt, 3.0 * dt))
+			vel = dir * keep
+		else:
+			vel = vel.move_toward(move_dir * fly_speed(), FLY_ACCEL * dt)
 	if reel:
-		var d := hook_pos - pos
-		var dist := d.length()
-		if dist > 1.0:
-			vel += d / dist * pull_force() * dt
-		if dist < 60.0:
-			vel *= 1.0 - 3.0 * dt
 		if not rules.has("free_coffee"):
 			coffee = maxf(0.0, coffee - DRAIN * (0.6 if has("energy_drink") else 1.0) * dt)
 	else:
 		var rg := Desk.tool_val("tank", "regen", tools["tank"]) * (2.0 if has("coffee_machine") else 1.0)
-		if on_ground:
-			rg *= 2.0
+		if hook < 0 and vel.length() < fly_speed() * 0.5:
+			rg *= 1.6   # hovering refills faster
 		coffee = minf(coffee_max, coffee + rg * dt)
-	vel.y += gravity() * dt
-	vel *= 1.0 - 0.08 * dt
+	vel += wind() * dt
 	_magnet(dt)
 	if vel.length() > MAX_SPEED:
 		vel = vel.normalized() * MAX_SPEED
@@ -483,26 +531,33 @@ func _step_player(dt: float) -> void:
 			if radial > 0.0:
 				vel -= n * radial
 		if reel:
-			rope_len = maxf(30.0, minf(rope_len, dist2))
-	# World bounds.
-	on_ground = false
-	if pos.y >= GROUND - PR:
-		pos.y = GROUND - PR
-		if vel.y > 0.0:
-			vel.y = 0.0
-		vel.x *= 1.0 - minf(1.0, 7.0 * dt)
-		on_ground = true
-	if pos.y < 20.0:
-		pos.y = 20.0
-		vel.y = maxf(vel.y, 0.0)
-	if pos.x < PR:
-		pos.x = PR
-		vel.x = absf(vel.x) * 0.3
-	elif pos.x > W - PR:
-		pos.x = W - PR
-		vel.x = -absf(vel.x) * 0.3
-	air_time = 0.0 if on_ground else air_time + dt
+			rope_len = maxf(body_r(hg) * 0.9, minf(rope_len, dist2))
+	# Map bounds (soft bounce).
+	for ax in 2:
+		if pos[ax] < PR:
+			pos[ax] = PR
+			vel[ax] = absf(vel[ax]) * 0.3
+		elif pos[ax] > W - PR:
+			pos[ax] = W - PR
+			vel[ax] = -absf(vel[ax]) * 0.3
+	flown += pos.distance_to(p0)
 	_check_cuts(p0, pos)
+
+func _dash_lock_target() -> Vector2:
+	if dash_lock <= 0.0:
+		return Vector2(-1, -1)
+	var gv: Variant = find(_dash_g)
+	if gv == null:
+		dash_lock = 0.0
+		return Vector2(-1, -1)
+	var g: Dictionary = gv
+	if _dash_p < 0 or _dash_p >= g["points"].size() or not point_active(g, g["points"][_dash_p]):
+		dash_lock = 0.0
+		return Vector2(-1, -1)
+	var tp := point_pos(g, g["points"][_dash_p])
+	if tp.distance_to(pos) < 6.0:
+		return pos + vel.normalized() * 40.0   # passing through: keep going straight
+	return tp
 
 ## Cut assist: when flying fast enough, bend the flight path a little toward the nearest active
 ## weak point ahead, so near-misses become hits.
@@ -511,20 +566,10 @@ func _magnet(dt: float) -> void:
 	if s < slash_speed() * 0.9:
 		return
 	var vd := vel / s
-	var best := Vector2.ZERO
-	var best_d := MAGNET_R
-	for g in giants:
-		for p in g["points"]:
-			if not p["alive"] or not point_active(g, p) or not point_visible(g, p):
-				continue
-			var off := point_pos(g, p) - pos
-			var d := off.length()
-			if d < best_d and d > 1.0 and off.dot(vd) / d > cos(deg_to_rad(40.0)):
-				best_d = d
-				best = off
-	if best == Vector2.ZERO:
+	var tgt := nearest_point(MAGNET_R, vd, 40.0)
+	if tgt.is_empty():
 		return
-	var ang := vd.angle_to(best)
+	var ang := vd.angle_to(Vector2(tgt["pos"]) - pos)
 	vel = vel.rotated(clampf(ang, -2.5 * dt, 2.5 * dt))
 
 func _check_cuts(a: Vector2, b: Vector2) -> void:
@@ -575,6 +620,8 @@ func _cut(g: Dictionary, p: Dictionary, s: float, need: float) -> void:
 	if killed:
 		p["alive"] = false
 	vel *= 0.94
+	if int(g["uid"]) == _dash_g:
+		dash_lock = minf(dash_lock, 0.06)   # carry through the point, then let the stick steer again
 	events.append({"type": "cut", "uid": int(g["uid"]), "at": point_pos(g, p), "score": pts, "crit": crit, "killed": killed, "combo": combo})
 	if alive_points(g) == 0:
 		_resolve(g)
@@ -600,8 +647,8 @@ func _resolve(g: Dictionary) -> void:
 	if g["boss"] and int(g["stage"]) < int(g["stages"]):
 		_boss_stage(g)
 		return
-	var path := maxf(1.0, float(g["x0"]) - BASE_X)
-	var frac := clampf((float(g["x"]) - BASE_X) / path, 0.0, 1.0)
+	var path := maxf(1.0, float(g["d0"]) - BASE_R)
+	var frac := clampf((giant_pos(g).distance_to(CENTER) - BASE_R) / path, 0.0, 1.0)
 	var m := RESOLVE_SCORE * float(g["score"]) * combo_mult() * glitch_mult() * (1.0 + 0.5 * frac)
 	if g["vip"] and has("vip_card"):
 		m *= 1.5
@@ -615,22 +662,32 @@ func _resolve(g: Dictionary) -> void:
 		hp = mini(max_hp, hp + 1)
 	if g["boss"]:
 		boss_defeated = true
+	if hook == int(g["uid"]):
+		hook = -1
 	giants.erase(g)
-	events.append({"type": "resolve", "uid": int(g["uid"]), "id": g["id"], "x": float(g["x"]), "h": float(g["h"]), "score": pts, "pay": got, "combo": combo})
+	events.append({"type": "resolve", "uid": int(g["uid"]), "id": g["id"], "x": float(g["x"]), "y": float(g["y"]), "h": float(g["h"]), "score": pts, "pay": got, "combo": combo})
 
 func _boss_stage(g: Dictionary) -> void:
 	g["stage"] = int(g["stage"]) + 1
 	var n := 5
 	g["points"] = _roll_points(float(g["h"]), n, true, int(g["stage"]) >= 3)
 	g["total"] = n
-	g["x"] = minf(W - 120.0, float(g["x"]) + 150.0)
+	_push_out(g, 150.0)
 	var pts := int(round(RESOLVE_SCORE * 2.0 * combo_mult() * glitch_mult()))
 	score += pts
 	events.append({"type": "stage", "uid": int(g["uid"]), "stage": int(g["stage"]), "score": pts})
 	for i in 2:
-		var c := _make("monday_clone", W - 60.0 - i * 120.0, 2)
+		var c := _make("monday_clone", _spawn_point(), 2)
 		giants.append(c)
 		events.append({"type": "spawn", "uid": int(c["uid"])})
+
+func _push_out(g: Dictionary, d: float) -> void:
+	var away := (giant_pos(g) - CENTER).normalized()
+	if away == Vector2.ZERO:
+		away = Vector2(1, 0)
+	var np := CENTER + away * minf(SPAWN_R, giant_pos(g).distance_to(CENTER) + d)
+	g["x"] = np.x
+	g["y"] = np.y
 
 func _walk_speed(g: Dictionary) -> float:
 	if rules.has("freeze"):
@@ -647,8 +704,12 @@ func _walk_speed(g: Dictionary) -> float:
 func _step_giants(dt: float) -> void:
 	for g in giants.duplicate():
 		g["age"] = float(g["age"]) + dt
-		g["x"] = float(g["x"]) - _walk_speed(g) * dt
-		var h := float(g["h"])
+		var gp := giant_pos(g)
+		var to_c := CENTER - gp
+		if to_c.length() > 1.0:
+			var np := gp + to_c.normalized() * _walk_speed(g) * dt
+			g["x"] = np.x
+			g["y"] = np.y
 		if g.get("special", "") == "grows" and alive_points(g) > 0:
 			g["grow_t"] = float(g["grow_t"]) - dt
 			if float(g["grow_t"]) <= 0.0:
@@ -659,49 +720,48 @@ func _step_giants(dt: float) -> void:
 			_step_attack(g, dt)
 			if g.get("special", "") == "shoot":
 				_step_shooter(g, dt)
-		if float(g["x"]) - h * 0.3 <= BASE_X:
+		if giant_pos(g).distance_to(CENTER) <= BASE_R + body_r(g) * 0.5:
 			_stomp(g)
 
 func _step_attack(g: Dictionary, dt: float) -> void:
 	var h := float(g["h"])
+	var gp := giant_pos(g)
 	if float(g["tele"]) > 0.0:
 		g["tele"] = float(g["tele"]) - dt
 		if float(g["tele"]) <= 0.0:
-			var zc := Vector2(float(g["x"]), GROUND) + Vector2(g["zone"])
+			var zc := gp + Vector2(g["zone"])
 			events.append({"type": "swing", "uid": int(g["uid"]), "at": zc, "r": float(g["zone_r"])})
 			if pos.distance_to(zc) <= float(g["zone_r"]) + PR:
 				_hit_player(g, false, zc)
 			g["attack_t"] = _attack_cd(g)
 		return
-	var near := absf(pos.x - float(g["x"])) < h * 0.9 and pos.y > GROUND - h * 1.3
-	if not near:
-		return
+	var reach := body_r(g) * 2.6
 	g["attack_t"] = float(g["attack_t"]) - dt
+	if pos.distance_to(gp) > reach + 60.0:
+		return   # a loaded swat waits for you to come close
 	if float(g["attack_t"]) <= 0.0:
-		var rel := pos - Vector2(float(g["x"]), GROUND)
-		g["zone"] = Vector2(clampf(rel.x, -0.45 * h, 0.45 * h), clampf(rel.y, -1.0 * h, -0.15 * h))
+		g["zone"] = (pos - gp).limit_length(reach)
 		g["zone_r"] = h * (0.3 if not g["boss"] else 0.26)
-		g["tele"] = 1.0 * (1.5 if has("intern_helper") else 1.0)
+		g["tele"] = 0.85 * (1.75 if has("intern_helper") else 1.0)
 		g["tele_max"] = g["tele"]
 		events.append({"type": "warn", "uid": int(g["uid"])})
 
 func _attack_cd(g: Dictionary) -> float:
 	if g["boss"]:
 		return 3.6 + rng.randf() * 1.5
-	return maxf(3.8, 7.0 - 0.3 * floor_n) + rng.randf() * 2.0
+	return maxf(3.0, 5.6 - 0.28 * floor_n) + rng.randf() * 1.6
 
 func _step_shooter(g: Dictionary, dt: float) -> void:
-	var h := float(g["h"])
+	var gp := giant_pos(g)
 	if float(g["aim"]) > 0.0:
 		g["aim"] = float(g["aim"]) - dt
 		if float(g["aim"]) <= 0.0:
-			var from := Vector2(float(g["x"]), GROUND - h * 0.75)
 			var sp := 360.0 * (0.7 if has("intern_helper") else 1.0)
-			shots.append({"pos": from, "vel": (pos - from).normalized() * sp, "life": 3.5})
-			events.append({"type": "shoot", "uid": int(g["uid"]), "at": from})
+			shots.append({"pos": gp, "vel": (pos - gp).normalized() * sp, "life": 3.5})
+			events.append({"type": "shoot", "uid": int(g["uid"]), "at": gp})
 		return
 	g["shot_t"] = float(g["shot_t"]) - dt
-	if float(g["shot_t"]) <= 0.0 and absf(pos.x - float(g["x"])) < 650.0:
+	if float(g["shot_t"]) <= 0.0 and pos.distance_to(gp) < 650.0:
 		g["shot_t"] = 5.0 + rng.randf() * 1.5
 		g["aim"] = 0.7
 		events.append({"type": "aim", "uid": int(g["uid"])})
@@ -713,7 +773,7 @@ func _step_shots(dt: float) -> void:
 		if Vector2(s["pos"]).distance_to(pos) < PR + 16.0:
 			shots.erase(s)
 			_hit_player(null, true, Vector2(s["pos"]))
-		elif float(s["life"]) <= 0.0 or Vector2(s["pos"]).y > GROUND:
+		elif float(s["life"]) <= 0.0:
 			shots.erase(s)
 
 func _step_helpers(dt: float) -> void:
@@ -728,10 +788,11 @@ func _step_helpers(dt: float) -> void:
 		if g != null:
 			_auto_cut(g, h)
 
+## The giant closest to the Center (the most urgent threat).
 func _front_giant():
 	var best = null
 	for g in giants:
-		if best == null or float(g["x"]) < float(best["x"]):
+		if best == null or giant_pos(g).distance_to(CENTER) < giant_pos(best).distance_to(CENTER):
 			best = g
 	return best
 
@@ -741,7 +802,7 @@ func _hit_player(g, small: bool, from: Vector2) -> void:
 	invuln = 1.3
 	var away := (pos - from).normalized()
 	if away == Vector2.ZERO:
-		away = Vector2(-1, 0)
+		away = -facing
 	if _forgive:
 		_forgive = false
 		events.append({"type": "forgiven", "at": pos})
@@ -756,7 +817,8 @@ func _hit_player(g, small: bool, from: Vector2) -> void:
 	if hook >= 0:
 		hook = -1
 		events.append({"type": "snap"})
-	vel = away * 520.0 + Vector2(0, -260.0)
+	vel = away * 560.0
+	dash_lock = 0.0
 	if g != null and g.get("special", "") == "armored":
 		for p in g["points"]:
 			if not p["alive"]:
@@ -767,7 +829,7 @@ func _hit_player(g, small: bool, from: Vector2) -> void:
 	events.append({"type": "hurt", "at": pos, "dmg": dmg, "small": small})
 
 func _stomp(g: Dictionary) -> void:
-	var n := 8 + floor_n + (6 if g["vip"] else 0)
+	var n := 6 + int(floor_n * 0.6) + (5 if g["vip"] else 0)
 	if g["boss"]:
 		n = 20
 	n = int(round(n * pressure))
@@ -777,19 +839,34 @@ func _stomp(g: Dictionary) -> void:
 	angry += 1
 	_add_glitch(GLITCH_STOMP)
 	_break_combo("stomp")
-	events.append({"type": "stomp", "uid": int(g["uid"]), "stress": n, "x": float(g["x"])})
+	events.append({"type": "stomp", "uid": int(g["uid"]), "stress": n, "x": float(g["x"]), "y": float(g["y"])})
 	if g["boss"]:
-		g["x"] = minf(W - 120.0, float(g["x"]) + 420.0)
+		_push_out(g, 420.0)
 	else:
-		if hook >= 0 and hook >= 10000 and (hook - 10000) / 4 == int(g["uid"]):
+		if hook == int(g["uid"]):
 			hook = -1
 		giants.erase(g)
+
+## A spawn point on the ring, away from the player and from other fresh giants.
+func _spawn_point() -> Vector2:
+	var best := CENTER + Vector2(SPAWN_R, 0)
+	var best_s := -1e9
+	for i in 6:
+		var a := rng.randf() * TAU
+		var p := CENTER + Vector2(cos(a), sin(a)) * SPAWN_R
+		var s := minf(p.distance_to(pos), 700.0)
+		for g in giants:
+			s = minf(s, giant_pos(g).distance_to(p) * 1.2)
+		if s > best_s:
+			best_s = s
+			best = p
+	return best
 
 func _step_spawns(dt: float) -> void:
 	for s in _schedule.duplicate():
 		if t >= float(s[0]):
 			_schedule.erase(s)
-			var g := _make(String(s[1]), W - 70.0, -1)
+			var g := _make(String(s[1]), _spawn_point(), -1)
 			giants.append(g)
 			events.append({"type": "spawn", "uid": int(g["uid"])})
 	_spawn_t -= dt
@@ -799,12 +876,8 @@ func _step_spawns(dt: float) -> void:
 	if giants.size() >= cap:
 		_spawn_t = 1.0
 		return
-	for g in giants:
-		if float(g["x"]) > W - 220.0:
-			_spawn_t = 0.8
-			return
 	_spawn_t = _spawn_interval()
-	var g2 := _make(_roll_giant(), W - 70.0, -1)
+	var g2 := _make(_roll_giant(), _spawn_point(), -1)
 	giants.append(g2)
 	events.append({"type": "spawn", "uid": int(g2["uid"])})
 
@@ -829,14 +902,20 @@ func _roll_giant() -> String:
 		w["shredder"] = 14
 	return rng.weighted(w)
 
+func _spot_offset(h: float, si: int) -> Vector2:
+	var sp: Array = RING[si]
+	var r := h * 0.28 * float(sp[1])
+	var a := deg_to_rad(float(sp[0]))
+	return Vector2(cos(a), sin(a)) * r
+
 func _roll_points(h: float, n: int, ordered: bool, armored: bool) -> Array:
-	var spots := range(Desk.SPOTS.size())
+	var spots := range(RING.size())
 	rng.shuffle(spots)
 	var out := []
 	for i in mini(n, spots.size()):
-		var sp: Vector2 = Desk.SPOTS[spots[i]]
+		var off := _spot_offset(h, int(spots[i]))
 		var hpv := 2 if armored else 1
-		out.append({"ox": sp.x * h, "oy": sp.y * h, "hp": hpv, "max_hp": hpv, "armored": armored, "alive": true,
+		out.append({"ox": off.x, "oy": off.y, "hp": hpv, "max_hp": hpv, "armored": armored, "alive": true,
 			"order": i + 1, "icon": Desk.TICKET_ICONS[rng.randi_range(0, Desk.TICKET_ICONS.size() - 1)],
 			"phase": rng.randf() * 3.4, "cd": 0.0, "spot": spots[i]})
 	return out
@@ -847,20 +926,19 @@ func _grow(g: Dictionary) -> void:
 		if p["alive"]:
 			used[int(p["spot"])] = true
 	var free := []
-	for i in Desk.SPOTS.size():
+	for i in RING.size():
 		if not used.has(i):
 			free.append(i)
 	if free.is_empty():
 		return
 	var si: int = rng.pick(free)
-	var sp: Vector2 = Desk.SPOTS[si]
-	var h := float(g["h"])
-	g["points"].append({"ox": sp.x * h, "oy": sp.y * h, "hp": 1, "max_hp": 1, "armored": false, "alive": true,
+	var off := _spot_offset(float(g["h"]), si)
+	g["points"].append({"ox": off.x, "oy": off.y, "hp": 1, "max_hp": 1, "armored": false, "alive": true,
 		"order": g["points"].size() + 1, "icon": "palm", "phase": 0.0, "cd": 0.0, "spot": si})
 	g["total"] = int(g["total"]) + 1
 	events.append({"type": "grow", "uid": int(g["uid"]), "at": point_pos(g, g["points"][-1])})
 
-func _make(id: String, x: float, n: int) -> Dictionary:
+func _make(id: String, at: Vector2, n: int) -> Dictionary:
 	var info: Dictionary = Desk.CUSTOMERS[id]
 	_uid += 1
 	var h := float(info["h"])
@@ -870,11 +948,11 @@ func _make(id: String, x: float, n: int) -> Dictionary:
 			n += (1 if floor_n >= 4 else 0) + (1 if floor_n >= 8 else 0)
 	var ordered := bool(info.get("ordered", false))
 	var armored: bool = info.get("special", "") == "armored"
-	return {"uid": _uid, "id": id, "x": x, "x0": x, "h": h, "speed": float(info["speed"]), "score": float(info["score"]),
+	return {"uid": _uid, "id": id, "x": at.x, "y": at.y, "d0": at.distance_to(CENTER), "h": h, "speed": float(info["speed"]), "score": float(info["score"]),
 		"special": info.get("special", ""), "vip": bool(info.get("vip", false)), "boss": bool(info.get("boss", false)),
 		"ordered": ordered, "stage": 1, "stages": int(info.get("stages", 1)),
 		"points": _roll_points(h, n, ordered, armored), "total": n, "age": 0.0,
-		"attack_t": 2.5 + rng.randf() * 2.0, "tele": 0.0, "tele_max": 1.1, "zone": Vector2.ZERO, "zone_r": 0.0,
+		"attack_t": 1.5 + rng.randf() * 1.5, "tele": 0.0, "tele_max": 1.1, "zone": Vector2.ZERO, "zone_r": 0.0,
 		"shot_t": 2.5, "aim": 0.0, "grow_t": 6.0}
 
 func _hurt(n: int) -> void:
@@ -911,6 +989,7 @@ func _finish(why: String) -> void:
 	phase = "done"
 	holding = false
 	hook = -1
+	move_dir = Vector2.ZERO
 	var met := quota_met()
 	var missing := 0
 	if not met and kind != "boss" and kind != "training":

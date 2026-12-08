@@ -154,16 +154,19 @@ func _process(delta: float) -> bool:
 		18:
 			_shot("train1")
 			var ds = main.current
-			ds._on_press(ds._tr_anchor_hint())
-			ds.sh.tick(0.35)
+			ds._on_stick(Vector2(0.7, -0.7))
+			ds.sh.tick(0.6)
+			ds.sh.flown += 500.0
+			ds._tr_tick(0.0)
 			ds._drain_events()
 			wait = 0.5
 		19:
 			_shot("train2")
 			var ds = main.current
-			ds._on_release()
+			ds._on_dash()
 			ds._drain_events()
-			ds.sh.tick(0.1)
+			ds._on_stick(Vector2.ZERO)
+			ds.sh.tick(0.3)
 			wait = 0.8
 		20:
 			_shot("train3")
@@ -188,7 +191,7 @@ func _process(delta: float) -> bool:
 		22:
 			var ds = main.current
 			var g = ds.sh.find(ds._tr_g)
-			ds.sh.pos = Vector2(float(g["x"]), ds.sh.GROUND - 120.0)
+			ds.sh.pos = ds.sh.giant_pos(g) + Vector2(ds.sh.body_r(g) * 1.6, 0)
 			ds.sh.vel = Vector2.ZERO
 			g["attack_t"] = 0.0
 			ds.sh.tick(0.5)

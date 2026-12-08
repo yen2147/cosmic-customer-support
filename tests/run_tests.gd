@@ -17,7 +17,7 @@ var current := ""
 func _init() -> void:
 	var t0 := Time.get_ticks_msec()
 	var suites := [
-		"test_data_integrity", "test_rope", "test_anchor_pick", "test_cut", "test_slow", "test_ordered", "test_armored",
+		"test_data_integrity", "test_flight", "test_dash", "test_grapple", "test_spawns", "test_cut", "test_slow", "test_ordered", "test_armored",
 		"test_combo", "test_attacks", "test_stomp", "test_glitch_rewrite", "test_rules", "test_perks", "test_specials",
 		"test_boss", "test_quota_stars", "test_determinism", "test_fuzz", "test_bot_shifts", "test_assist_pressure",
 	]
@@ -104,76 +104,150 @@ func test_data_integrity() -> void:
 	for tw in Desk.TWIST_PERKS.values():
 		check(Desk.PERKS.has(tw), "twist perk exists " + tw)
 
-func test_rope() -> void:
-	var sh = quiet()
-	check(sh.on_ground or sh.pos.y >= sh.GROUND - sh.PR - 1.0, "player starts on the ground")
-	var target: Vector2 = sh.anchors_static[2]
-	check(target.distance_to(sh.pos) <= sh.rope_range() and target.x > sh.pos.x, "a ring ahead is in reach from the start")
-	var c0: float = sh.coffee
-	check(sh.press(target), "press near an anchor hooks it")
-	check(sh.hook >= 0 and types(sh).has("hook"), "hook event")
-	var d0: float = sh.pos.distance_to(target)
-	run(sh, 0.4)
-	check(sh.pos.distance_to(target) < d0 - 50.0, "holding reels you toward the anchor")
-	check(sh.coffee < c0, "holding burns coffee")
-	check(sh.pos.distance_to(target) <= sh.rope_len + 2.0, "rope length respected")
-	sh.release()
-	check(sh.hook < 0 and not sh.holding, "release lets go")
-	var c1: float = sh.coffee
-	run(sh, 1.0)
-	check(sh.coffee > c1, "coffee refills when not reeling")
-	var s2 = quiet()
-	s2.coffee = 0.0
-	s2.zip_cd = 1.0
-	s2.press(s2.anchors_static[2])
-	check(not s2.pulling(), "no reeling without coffee")
-	var s3 = quiet()
-	s3.press(s3.anchors_static[2])
-	check(s3.vel.length() > 300.0 and s3.zip_cd > 0.0, "hook zip impulse")
+const SPOT := Vector2(1200, 500)     # a quiet spot 700 px north of the Center
 
-func test_anchor_pick() -> void:
-	var s2 = quiet()
-	s2.pos = Vector2(750, 100)
-	s2.anchors_static = [Vector2(1400, 700)]
-	s2.events.clear()
-	check(not s2.press(Vector2(1400, 700)), "anchor out of rope range: miss")
-	check(types(s2).has("miss"), "miss event")
-	var s3 = quiet()
-	var g: Dictionary = s3.spawn_giant("monday_clone", 600.0, 2)
-	var n := 0
-	for a in s3.anchor_list():
-		if int(a["giant"]) == int(g["uid"]):
-			n += 1
-			check(s3.anchor_pos(int(a["id"])) == a["pos"], "giant anchor position lookup")
-	check(n == Desk.GIANT_ANCHORS.size(), "giant has head/shoulder anchors")
-	s3.anchors_static = []
-	s3.pos = Vector2(600.0 - 150.0, s3.GROUND - 200.0)
-	var head := Vector2(600.0, s3.GROUND - 1.02 * float(g["h"]))
-	check(s3.press(head) and s3.hook >= 10000, "can hook a giant")
-	g["x"] = 640.0
-	s3.tick(Shift.STEP)
-	check(s3.hook_pos.x > head.x, "rope follows a walking giant")
-	# Direction fallback: a tap far beyond an anchor still grabs the anchor in that direction.
-	var s4 = quiet()
-	s4.pos = Vector2(400, 500)
-	s4.anchors_static = [Vector2(700, 300)]
-	check(s4.press(Vector2(1300, -100)) and s4.hook == 0, "direction fallback")
-	# Finger-friendly: a sloppy tap well off the lamp (but within TAP_RADIUS) still grabs it.
-	var s5 = quiet()
-	s5.pos = Vector2(400, 600)
-	s5.anchors_static = [Vector2(600, 350), Vector2(200, 350)]
-	check(s5.press(Vector2(600 + 150, 350 + 140)) and s5.hook == 0, "sloppy tap near a lamp grabs it")
-	# Even a tap in an odd direction grabs SOMETHING when any anchor is in range.
-	var s6 = quiet()
-	s6.pos = Vector2(400, 600)
-	s6.anchors_static = [Vector2(600, 350)]
-	check(s6.press(Vector2(100, 740)), "tap away from every lamp still hooks the in-range one")
-	check(s6.HIT_PAD > 0.0 and s6.TAP_RADIUS >= 200.0, "touch assist constants set")
+## Spawn a standing giant (speed 0) at `at`.
+func G(sh, id: String, n: int = -1, at: Vector2 = SPOT) -> Dictionary:
+	var g: Dictionary = sh.spawn_giant(id, at, n)
+	g["speed"] = 0.0
+	return g
+
+func test_flight() -> void:
+	var sh = quiet()
+	check(sh.pos.distance_to(sh.CENTER) < 300.0, "player starts next to the Center")
+	var dirs := [Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]
+	for d in dirs:
+		var s = quiet()
+		var p0: Vector2 = s.pos
+		s.set_move(Vector2(d).normalized())
+		run(s, 1.0)
+		var moved: Vector2 = s.pos - p0
+		check(moved.length() > 200.0 and moved.normalized().dot(Vector2(d).normalized()) > 0.95, "flies in direction %s" % str(d))
+		check(s.facing.dot(Vector2(d).normalized()) > 0.99, "facing follows the stick %s" % str(d))
+	var c = quiet()
+	c.set_move(Vector2(1, 0))
+	run(c, 1.5)
+	check(absf(c.speed() - c.fly_speed()) < 10.0, "cruising speed = fly_speed")
+	c.set_move(Vector2.ZERO)
+	run(c, 0.6)
+	check(c.speed() < 5.0, "letting go of the stick hovers")
+	var e = quiet()
+	e.pos = Vector2(40, 40)
+	e.set_move(Vector2(-1, -1).normalized())
+	run(e, 2.0)
+	check(e.pos.x >= e.PR - 0.01 and e.pos.y >= e.PR - 0.01, "map edge stops you")
+	check(e.flown > 0.0, "distance flown tracked")
+
+func test_dash() -> void:
+	var sh = quiet()
+	sh.set_move(Vector2(1, 0))
+	var c0: float = sh.coffee
+	check(sh.dash() and types(sh).has("dash"), "dash fires")
+	check(sh.speed() >= sh.DASH_SPEED - 1.0 and sh.coffee < c0, "dash = burst of speed, costs coffee")
+	check(not sh.dash(), "dash has a cooldown")
+	run(sh, 1.5)
+	check(sh.speed() < sh.fly_speed() * 1.1, "dash speed bleeds back to cruising")
+	var t = quiet()
+	t.coffee = 0.0
+	t.events.clear()
+	check(not t.dash() and types(t).has("tired"), "no coffee = no dash")
+	# Auto-aim: a weak point 40° off the stick direction gets the dash.
+	var a = quiet()
+	var g: Dictionary = G(a, "monday_clone", 1)
+	var wp: Vector2 = a.point_pos(g, g["points"][0])
+	a.pos = wp + Vector2(-200, 0).rotated(deg_to_rad(40))
+	a.set_move(Vector2(1, 0))
+	a.events.clear()
+	a.dash()
+	check(a.vel.normalized().dot((wp - a.pos).normalized()) > 0.999 and a.events[-1]["aimed"], "dash auto-aims at a nearby weak point")
+	run(a, 0.4)
+	check(not g["points"][0]["alive"] or a.find(int(g["uid"])) == null, "an aimed dash cuts")
+	var b = quiet()
+	var g2: Dictionary = G(b, "monday_clone", 1)
+	var wp2: Vector2 = b.point_pos(g2, g2["points"][0])
+	b.pos = wp2 + Vector2(-200, 0)
+	b.set_move(Vector2(-1, 0))   # pushing away from it
+	b.dash()
+	check(b.vel.x < 0.0, "no auto-aim behind you")
+
+func test_grapple() -> void:
+	var sh = quiet()
+	sh.events.clear()
+	check(not sh.grapple_press() and types(sh).has("miss"), "nothing in reach: miss")
+	sh.grapple_release()
+	var s = quiet()
+	var g: Dictionary = G(s, "monday_clone", 3)
+	var gp: Vector2 = s.giant_pos(g)
+	s.pos = gp + Vector2(0, s.rope_range() * 0.8)
+	s.events.clear()
+	check(s.grapple_press() and s.hook == int(g["uid"]) and types(s).has("hook"), "grapple hooks a giant in reach")
+	var c0: float = s.coffee
+	var d0: float = s.pos.distance_to(gp)
+	run(s, 0.6)
+	check(s.pos.distance_to(gp) < d0 - 30.0, "holding reels you in")
+	check(s.coffee < c0, "holding burns coffee")
+	check(s.pos.distance_to(gp) <= s.rope_len + 2.0, "rope length respected")
+	# Orbit: pushing the stick sideways swings you around the giant.
+	var a0: float = (s.pos - gp).angle()
+	s.set_move((s.pos - gp).orthogonal().normalized())
+	run(s, 0.8)
+	check(absf(angle_difference(a0, (s.pos - gp).angle())) > 0.6, "stick sideways = orbit around the giant")
+	g["x"] = float(g["x"]) + 40.0
+	s.tick(Shift.STEP)
+	check(is_equal_approx(s.hook_pos.x, float(g["x"])), "rope follows a walking giant")
+	s.grapple_release()
+	check(s.hook < 0 and not s.holding and types(s).has("release"), "release lets go")
+	var c1: float = s.coffee
+	run(s, 1.0)
+	check(s.coffee > c1, "coffee refills when not reeling")
+	var z = quiet()
+	G(z, "monday_clone", 2)
+	z.pos = SPOT + Vector2(0, 200)
+	z.coffee = 0.0
+	z.grapple_press()
+	check(not z.pulling(), "no reeling without coffee")
+	# Stick direction picks between two giants in reach.
+	var p = quiet()
+	var left: Dictionary = G(p, "monday_clone", 2, SPOT + Vector2(-260, 0))
+	var right: Dictionary = G(p, "monday_clone", 2, SPOT + Vector2(300, 0))
+	p.pos = SPOT
+	p.set_move(Vector2(1, 0))
+	p.grapple_press()
+	check(p.hook == int(right["uid"]), "stick direction picks the giant")
+	p.grapple_release()
+	p.set_move(Vector2.ZERO)
+	p.grapple_press()
+	check(p.hook == int(left["uid"]), "no stick: nearest giant")
+	var h = quiet()
+	G(h, "monday_clone", 2)
+	h.pos = SPOT + Vector2(0, 200)
+	h.grapple_press()
+	h._hit_player(null, true, h.pos)
+	check(h.hook < 0, "hit cuts the rope")
+	check(h.HIT_PAD > 0.0, "touch assist constants set")
+
+func test_spawns() -> void:
+	var sh = Shift.new({"kind": "battle", "floor": 3, "seed": 9, "hp": 999, "max_hp": 999})
+	run(sh, 12.0)
+	check(sh.giants.size() >= 2, "giants arrive over time")
+	var sides := {}
+	var ok := true
+	for g in sh.giants:
+		var d: float = sh.giant_pos(g).distance_to(sh.CENTER)
+		ok = ok and d <= sh.SPAWN_R + 1.0 and d < float(g["d0"]) + 1.0
+		var a: float = (sh.giant_pos(g) - sh.CENTER).angle()
+		sides[int(floor((a + PI) / (PI / 2.0))) % 4] = true
+	check(ok, "giants start on the ring and walk inward")
+	var s2 = Shift.new({"kind": "battle", "floor": 9, "seed": 4, "hp": 999, "max_hp": 999})
+	var all_sides := {}
+	for i in 40:
+		var p: Vector2 = s2._spawn_point()
+		all_sides[int(floor(((p - s2.CENTER).angle() + PI) / (PI / 2.0))) % 4] = true
+	check(all_sides.size() == 4, "giants come from every side")
 
 func test_cut() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("monday_clone", 700.0, 2)
-	g["speed"] = 0.0
+	var g: Dictionary = G(sh, "monday_clone", 2)
 	var p = first_alive(g)
 	sh.events.clear()
 	fly_through(sh, g, p, 900.0)
@@ -186,20 +260,29 @@ func test_cut() -> void:
 	check(sh.find(int(g["uid"])) == null, "last weak point resolves the giant")
 	check(types(sh).has("resolve") and sh.served == 1 and sh.pay > 0, "resolve: served + pay")
 	check(sh.best_customer > 0, "best giant tracked")
+	# Vertical (any-direction) passes cut too.
+	var v = quiet()
+	var gv: Dictionary = G(v, "monday_clone", 1)
+	var wp: Vector2 = v.point_pos(gv, gv["points"][0])
+	v.pos = wp + Vector2(0, 40)
+	v.vel = Vector2(0, -900)
+	v.tick(Shift.STEP * 6.0)
+	check(v.find(int(gv["uid"])) == null, "a pass from below cuts")
 
 func test_slow() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("monday_clone", 700.0, 1)
+	var g: Dictionary = G(sh, "monday_clone", 1)
 	var p = first_alive(g)
 	sh.events.clear()
 	fly_through(sh, g, p, 200.0)
 	check(p["alive"], "slow fly-through does not cut")
 	check(types(sh).has("slow"), "slow feedback")
 	check(sh.combo == 0, "no combo from a slow pass")
+	check(sh.slash_speed() > sh.FLY_SPEED, "cruising alone is too slow: you must dash or swing")
 
 func test_ordered() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("courier", 800.0)
+	var g: Dictionary = G(sh, "courier")
 	check(g["ordered"] and g["points"].size() == 5, "courier: 5 ordered weak points")
 	var second: Dictionary = {}
 	for p in g["points"]:
@@ -210,6 +293,7 @@ func test_ordered() -> void:
 	check(second["alive"] and types(sh).has("order"), "wrong order is refused")
 	var first = sh.next_ordered(g)
 	check(int(first["order"]) == 1, "next ordered = #1")
+	first["cd"] = 0.0
 	fly_through(sh, g, first, 900.0)
 	check(not first["alive"], "#1 cuts")
 	check(int(sh.next_ordered(g)["order"]) == 2, "then #2 is next")
@@ -221,7 +305,7 @@ func test_ordered() -> void:
 
 func test_armored() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("shredder", 800.0, 1)
+	var g: Dictionary = G(sh, "shredder", 1)
 	var p = first_alive(g)
 	check(p["armored"] and int(p["hp"]) == 2, "shredder points armored hp2")
 	var need: float = sh.slash_speed()
@@ -237,14 +321,13 @@ func test_armored() -> void:
 
 func test_combo() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("monday_clone", 800.0, 4)
-	g["speed"] = 0.0
+	var g: Dictionary = G(sh, "monday_clone", 4)
 	for i in 3:
 		fly_through(sh, g, first_alive(g), 900.0)
 	check(sh.combo == 3 and sh.max_combo == 3, "combo counts cuts")
 	check(is_equal_approx(sh.combo_mult(), 1.0 + 0.15 * 3), "combo multiplier")
 	sh.events.clear()
-	sh.pos = Vector2(300, sh.GROUND - sh.PR)
+	sh.pos = sh.CENTER + Vector2(0, 300)
 	sh.vel = Vector2.ZERO
 	run(sh, Shift.COMBO_WINDOW + 0.2)
 	check(sh.combo == 0 and types(sh).has("combo_break"), "combo expires when you stop cutting")
@@ -252,20 +335,21 @@ func test_combo() -> void:
 func test_attacks() -> void:
 	var sh = quiet()
 	sh.attacks_on = true
-	var g: Dictionary = sh.spawn_giant("monday_clone", 600.0, 2)
-	g["speed"] = 0.0
-	sh.pos = Vector2(600.0, sh.GROUND - 120.0)
+	var g: Dictionary = G(sh, "monday_clone", 2)
+	var gp: Vector2 = sh.giant_pos(g)
+	var stand: Vector2 = gp + Vector2(sh.body_r(g) * 1.6, 0)
+	sh.pos = stand
 	sh.vel = Vector2.ZERO
 	sh.hp = 40
 	g["attack_t"] = 0.0
 	sh.events.clear()
 	sh.tick(Shift.STEP * 2.0)
 	check(float(g["tele"]) > 0.0 and types(sh).has("warn"), "giant telegraphs a swat when you're close")
-	var zc: Vector2 = Vector2(float(g["x"]), sh.GROUND) + Vector2(g["zone"])
+	var zc: Vector2 = gp + Vector2(g["zone"])
 	check(sh.pos.distance_to(zc) < float(g["zone_r"]), "zone is placed where you are")
 	var t := 0.0
 	while t < 1.4:
-		sh.pos = Vector2(600.0, sh.GROUND - 120.0)
+		sh.pos = stand
 		sh.vel = Vector2.ZERO
 		sh.tick(1.0 / 60.0)
 		t += 1.0 / 60.0
@@ -274,15 +358,21 @@ func test_attacks() -> void:
 	check(sh.invuln > 0.0, "brief invulnerability after a hit")
 	var s2 = quiet()
 	s2.attacks_on = true
-	var g2: Dictionary = s2.spawn_giant("monday_clone", 600.0, 2)
-	g2["speed"] = 0.0
-	s2.pos = Vector2(600.0, s2.GROUND - 120.0)
+	var g2: Dictionary = G(s2, "monday_clone", 2)
+	s2.pos = s2.giant_pos(g2) + Vector2(s2.body_r(g2) * 1.6, 0)
 	g2["attack_t"] = 0.0
 	s2.tick(Shift.STEP * 2.0)
-	s2.pos = Vector2(200.0, s2.GROUND - s2.PR)
+	s2.pos = s2.giant_pos(g2) + Vector2(0, 600)
 	s2.vel = Vector2.ZERO
 	run(s2, 1.3)
 	check(s2.hp == 50 and s2.mistakes == 0, "dodging the zone avoids damage")
+	var far = quiet()
+	far.attacks_on = true
+	var g3: Dictionary = G(far, "monday_clone", 2)
+	g3["attack_t"] = 0.0
+	far.pos = far.giant_pos(g3) + Vector2(0, 700)
+	run(far, 0.5)
+	check(float(g3["tele"]) <= 0.0, "far away = no swat")
 	var s3 = quiet({"perks": ["undo_sticker"]})
 	s3._hit_player(null, false, s3.pos + Vector2(10, 0))
 	check(s3.hp == 50 and types(s3).has("forgiven"), "undo sticker forgives the first hit")
@@ -294,28 +384,26 @@ func test_attacks() -> void:
 	var s5 = quiet()
 	s5._hit_player(null, false, s5.pos)
 	check(50 - s4.hp < 50 - s5.hp, "stress suit lowers damage")
-	var s6 = quiet()
-	s6.press(s6.anchors_static[2])
-	s6._hit_player(null, true, s6.pos)
-	check(s6.hook < 0, "hit cuts the rope")
 
 func test_stomp() -> void:
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("monday_clone", sh.BASE_X + 120.0, 2)
+	var g: Dictionary = sh.spawn_giant("monday_clone", sh.CENTER + Vector2(230, 0), 2)
 	sh.events.clear()
-	run(sh, 2.0)
+	run(sh, 3.0)
 	check(sh.find(int(g["uid"])) == null and types(sh).has("stomp"), "giant reaching the Center stomps")
 	check(sh.hp < 50 and sh.angry == 1, "stomp costs sanity")
 	var s2 = quiet({"perks": ["headphones"]})
-	s2.spawn_giant("monday_clone", s2.BASE_X + 120.0, 2)
-	run(s2, 2.0)
+	s2.spawn_giant("monday_clone", s2.CENTER + Vector2(0, -230), 2)
+	run(s2, 3.0)
 	check(50 - s2.hp < 50 - sh.hp, "headphones halve stomps")
 
 func test_glitch_rewrite() -> void:
 	var sh = quiet()
 	sh.events.clear()
+	check(sh.wind() == Vector2.ZERO, "no turbulence when calm")
 	sh._add_glitch(31.0)
 	check(sh.glitch_tier == 1 and types(sh).has("glitch_tier"), "tier 1 at 30")
+	check(sh.wind().length() > 50.0, "tier 1 = turbulence")
 	sh._add_glitch(30.0)
 	check(sh.glitch_tier == 2 and is_equal_approx(sh.glitch_mult(), 1.5), "tier 2 score ×1.5")
 	sh._add_glitch(30.0)
@@ -335,13 +423,6 @@ func test_glitch_rewrite() -> void:
 	s2._add_glitch(100.0)
 	s2.tick(Shift.STEP)
 	check(s2.rewrite_choices.size() == 4 and s2.rewrites_left == 2, "manual: +1 choice, +1 rewrite")
-	var s3 = quiet()
-	s3._add_glitch(40.0)
-	var gs := {}
-	for i in 30:
-		s3.t = i * 0.3
-		gs[snappedf(s3.gravity(), 1.0)] = true
-	check(gs.size() > 5, "gravity wobbles while glitched")
 
 func _rule_shift(rule: String):
 	var sh = quiet()
@@ -351,37 +432,39 @@ func _rule_shift(rule: String):
 
 func test_rules() -> void:
 	var sh = _rule_shift("freeze")
-	var g: Dictionary = sh.spawn_giant("monday_clone", 900.0, 2)
+	var g: Dictionary = sh.spawn_giant("monday_clone", SPOT, 2)
 	run(sh, 2.0)
-	check(is_equal_approx(float(g["x"]), 900.0), "time stop freezes giants")
+	check(sh.giant_pos(g) == SPOT, "time stop freezes giants")
 	run(sh, 7.0)
 	check(not sh.rules.has("freeze"), "time stop ends")
 	var s2 = _rule_shift("low_gravity")
-	check(s2.gravity() < Shift.GRAV * 0.5, "low gravity")
+	check(s2.fly_speed() > Shift.FLY_SPEED * 1.3, "weightless: faster flight")
 	var s3 = _rule_shift("double_pay")
 	check(is_equal_approx(s3.glitch_mult(), 2.0), "double pay")
 	var s4 = _rule_shift("free_coffee")
-	s4.press(s4.anchors_static[2])
+	G(s4, "monday_clone", 2)
+	s4.pos = SPOT + Vector2(0, 220)
+	s4.grapple_press()
 	var c0: float = s4.coffee
 	run(s4, 0.5)
 	check(is_equal_approx(s4.coffee, c0) and s4.slash_speed() < Desk.tool_val("blade", "slash", 1), "free coffee: no drain, lower threshold")
+	check(s4.dash_cost() == 0.0, "free coffee: free dashes")
 	var s5 = _rule_shift("auto_reply")
-	var g5: Dictionary = s5.spawn_giant("monday_clone", 900.0, 3)
-	g5["speed"] = 0.0
+	G(s5, "monday_clone", 3)
 	s5.events.clear()
 	run(s5, 3.5)
 	check(types(s5).has("auto"), "auto-reply cuts weak points")
 	var s6 = quiet()
-	var g6: Dictionary = s6.spawn_giant("monday_clone", 900.0, 3)
+	var g6: Dictionary = G(s6, "monday_clone", 3)
 	s6.force_rewrite(["mass_resolve"])
 	s6.choose_rewrite("mass_resolve")
 	check(s6.alive_points(g6) == 1, "mass resolution removes 2 weak points")
 
 func test_perks() -> void:
 	var base = quiet()
-	var g0: Dictionary = base.spawn_giant("monday_clone", 900.0, 2)
+	var g0: Dictionary = base.spawn_giant("monday_clone", SPOT, 2)
 	var zen = quiet({"perks": ["zen_plant"]})
-	var g1: Dictionary = zen.spawn_giant("monday_clone", 900.0, 2)
+	var g1: Dictionary = zen.spawn_giant("monday_clone", SPOT, 2)
 	check(is_equal_approx(zen._walk_speed(g1), base._walk_speed(g0) * 0.8), "zen plant slows giants")
 	check(is_equal_approx(quiet({"perks": ["long_rope"]}).rope_range(), base.rope_range() * 1.25), "retractable badge range")
 	check(quiet({"perks": ["energy_drink"]}).hp == 46, "energy drink costs 4 sanity")
@@ -399,57 +482,56 @@ func test_perks() -> void:
 	check(b.coffee > a.coffee * 1.8, "coffee machine doubles refill")
 	var e = quiet({"perks": ["energy_drink"]})
 	var n = quiet()
-	e.press(e.anchors_static[2])
-	n.press(n.anchors_static[2])
+	for s in [e, n]:
+		G(s, "monday_clone", 2)
+		s.pos = SPOT + Vector2(0, 220)
+		s.grapple_press()
 	run(e, 0.5)
 	run(n, 0.5)
 	check(e.coffee > n.coffee, "energy drink burns less coffee")
+	check(e.dash_cost() < n.dash_cost(), "energy drink: cheaper dashes")
 	var au = quiet({"perks": ["auto_stamper"]})
-	var ga: Dictionary = au.spawn_giant("monday_clone", 900.0, 3)
-	ga["speed"] = 0.0
+	var ga: Dictionary = G(au, "monday_clone", 3)
 	au.events.clear()
 	run(au, 8.5)
 	check(types(au).has("auto") and au.alive_points(ga) == 2, "auto-stamper cuts every 8 s")
 	var si = quiet({"perks": ["stamp_ink"]})
-	var gs: Dictionary = si.spawn_giant("shredder", 900.0, 1)
+	var gs: Dictionary = G(si, "shredder", 1)
 	fly_through(si, gs, first_alive(gs), si.slash_speed() * 1.7)
 	check(si.find(int(gs["uid"])) == null, "extra ink crit breaks armor in one cut")
 	var sm = quiet({"perks": ["smile", "lucky_cat"]})
 	sm.hp = 40
-	var gm: Dictionary = sm.spawn_giant("monday_clone", 900.0, 1)
+	var gm: Dictionary = G(sm, "monday_clone", 1)
 	fly_through(sm, gm, first_alive(gm), 900.0)
 	check(sm.hp == 41 and sm.pay == 6, "smile heals, lucky cat pays")
 	var sf = quiet({"perks": ["speed_folder"]})
 	var nf = quiet()
-	var gf: Dictionary = sf.spawn_giant("monday_clone", 900.0, 2)
-	var gn: Dictionary = nf.spawn_giant("monday_clone", 900.0, 2)
+	var gf: Dictionary = G(sf, "monday_clone", 2)
+	var gn: Dictionary = G(nf, "monday_clone", 2)
 	fly_through(sf, gf, first_alive(gf), 1300.0)
 	fly_through(nf, gn, first_alive(gn), 1300.0)
 	check(sf.score > nf.score, "speed folder bonus")
 	var ih = quiet({"perks": ["intern_helper"]})
 	ih.attacks_on = true
-	var gi: Dictionary = ih.spawn_giant("monday_clone", 600.0, 2)
-	gi["speed"] = 0.0
-	ih.pos = Vector2(600.0, ih.GROUND - 120.0)
+	var gi: Dictionary = G(ih, "monday_clone", 2)
+	ih.pos = ih.giant_pos(gi) + Vector2(ih.body_r(gi) * 1.6, 0)
 	gi["attack_t"] = 0.0
 	ih.tick(Shift.STEP * 2.0)
 	check(float(gi["tele_max"]) >= 1.45, "intern helper lengthens warnings")
 	var vc = quiet({"perks": ["vip_card"]})
-	var gv: Dictionary = vc.spawn_giant("courier", 900.0)
-	var gb: Dictionary = base.spawn_giant("courier", 900.0)
+	var gv: Dictionary = vc.spawn_giant("courier", SPOT)
+	var gb: Dictionary = base.spawn_giant("courier", SPOT)
 	check(vc._walk_speed(gv) < base._walk_speed(gb), "vip card slows VIPs")
 
 func test_specials() -> void:
 	var sh = quiet()
-	var gi: Dictionary = sh.spawn_giant("intern", 1200.0, 2)
-	gi["speed"] = 0.0
+	var gi: Dictionary = G(sh, "intern", 2)
 	run(sh, 6.5)
 	check(sh.alive_points(gi) == 3, "intern grows a weak point")
 	var s2 = quiet()
 	s2.attacks_on = true
-	var gp: Dictionary = s2.spawn_giant("printer", 900.0, 2)
-	gp["speed"] = 0.0
-	s2.pos = Vector2(600, s2.GROUND - s2.PR)
+	var gp: Dictionary = G(s2, "printer", 2)
+	s2.pos = s2.giant_pos(gp) + Vector2(0, 450)
 	s2.events.clear()
 	var seen_t := {}
 	var t := 0.0
@@ -461,7 +543,7 @@ func test_specials() -> void:
 		s2.events.clear()
 	check(seen_t.has("aim") and seen_t.has("shoot"), "printer aims and fires")
 	var s3 = quiet()
-	var gy: Dictionary = s3.spawn_giant("yesterday", 900.0, 2)
+	var gy: Dictionary = G(s3, "yesterday", 2)
 	var p = gy["points"][0]
 	var seen := {}
 	for i in 40:
@@ -469,13 +551,13 @@ func test_specials() -> void:
 		seen[s3.point_visible(gy, p)] = true
 	check(seen.size() == 2, "yesterday's weak points blink")
 	var s4 = quiet()
-	var gl: Dictionary = s4.spawn_giant("late_notice", 900.0)
-	var gm: Dictionary = s4.spawn_giant("monday_clone", 900.0)
+	var gl: Dictionary = s4.spawn_giant("late_notice", SPOT)
+	var gm: Dictionary = s4.spawn_giant("monday_clone", SPOT)
 	check(s4._walk_speed(gl) > s4._walk_speed(gm) * 1.5, "late notice walks fast")
 
 func test_boss() -> void:
 	var sh = quiet({"kind": "boss"})
-	var b: Dictionary = sh.spawn_giant("eternal_monday", 1200.0)
+	var b: Dictionary = sh.spawn_giant("eternal_monday", SPOT)
 	check(b["boss"] and int(b["stages"]) == 3, "boss has 3 stages")
 	sh.events.clear()
 	var guard := 0
@@ -489,9 +571,9 @@ func test_boss() -> void:
 	check(sh.phase == "done" and sh.result["why"] == "boss", "boss win ends the shift")
 	check(int(sh.result["time_bonus"]) > 0, "early boss win = time bonus")
 	var s2 = quiet({"kind": "boss"})
-	var b2: Dictionary = s2.spawn_giant("eternal_monday", s2.BASE_X + 170.0)
-	run(s2, 0.5)
-	check(s2.find(int(b2["uid"])) != null and s2.hp <= 30 and float(b2["x"]) > 500.0, "boss stomp pushes it back")
+	var b2: Dictionary = s2.spawn_giant("eternal_monday", s2.CENTER + Vector2(s2.BASE_R + 560.0 * 0.28 * 0.5 + 3.0, 0))
+	run(s2, 1.0)
+	check(s2.find(int(b2["uid"])) != null and s2.hp <= 30 and s2.giant_pos(b2).distance_to(s2.CENTER) > 400.0, "boss stomp pushes it back")
 
 func test_quota_stars() -> void:
 	var sh = quiet()
@@ -516,7 +598,7 @@ func test_determinism() -> void:
 	var ra: Dictionary = Bot.play(a, 0.3, 40.0, 5, 0.7)
 	var rb: Dictionary = Bot.play(b, 0.3, 40.0, 5, 0.7)
 	check(JSON.stringify(ra) == JSON.stringify(rb), "same seed + same inputs = same shift")
-	check(a.anchors_static == b.anchors_static, "same anchors")
+	check(a.pos == b.pos, "same final position")
 
 func test_fuzz() -> void:
 	for s in 24:
@@ -530,13 +612,17 @@ func test_fuzz() -> void:
 			guard += 1
 			if sh.phase == "rewrite":
 				sh.choose_rewrite(sh.rewrite_choices[r.randi_range(0, sh.rewrite_choices.size() - 1)])
-			if r.chance(0.08):
-				sh.press(Vector2(r.randf() * sh.W, r.randf() * sh.GROUND))
-			elif r.chance(0.06):
-				sh.release()
+			if r.chance(0.1):
+				sh.set_move(Vector2(r.randf() * 2.0 - 1.0, r.randf() * 2.0 - 1.0))
+			if r.chance(0.05):
+				sh.dash()
+			if r.chance(0.04):
+				sh.grapple_press()
+			elif r.chance(0.05):
+				sh.grapple_release()
 			sh.tick(1.0 / 30.0)
 			sh.events.clear()
-			if sh.pos.x < 0.0 or sh.pos.x > sh.W or sh.pos.y > sh.GROUND or is_nan(sh.pos.x):
+			if sh.pos.x < 0.0 or sh.pos.x > sh.W or sh.pos.y < 0.0 or sh.pos.y > sh.W or is_nan(sh.pos.x) or is_nan(sh.pos.y):
 				ok = false
 		check(ok, "player stays in the world (fuzz %d)" % s)
 		check(sh.phase == "done", "fuzz shift %d finishes" % s)
@@ -561,7 +647,7 @@ func test_bot_shifts() -> void:
 func test_assist_pressure() -> void:
 	# Cut reach: passing a little wide of a weak point (inside the pad) still cuts.
 	var sh = quiet()
-	var g: Dictionary = sh.spawn_giant("monday_clone", 900.0, 2)
+	var g: Dictionary = sh.spawn_giant("monday_clone", SPOT, 2)
 	var p: Dictionary = g["points"][0]
 	var wp: Vector2 = sh.point_pos(g, p)
 	sh.pos = wp - Vector2(40, sh.PR + sh.WR + sh.HIT_PAD - 4.0)
@@ -570,7 +656,7 @@ func test_assist_pressure() -> void:
 	check(types(sh).has("cut"), "slightly wide pass still cuts (hit pad)")
 	# Magnet: fast flight aimed just past a point bends toward it.
 	var m = quiet()
-	var g2: Dictionary = m.spawn_giant("monday_clone", 900.0, 2)
+	var g2: Dictionary = m.spawn_giant("monday_clone", SPOT, 2)
 	var p2: Dictionary = g2["points"][0]
 	var wp2: Vector2 = m.point_pos(g2, p2)
 	m.pos = wp2 - Vector2(130, 30)
@@ -579,7 +665,7 @@ func test_assist_pressure() -> void:
 	m.tick(Shift.STEP)
 	check(m.vel.angle_to(wp2 - m.pos) * v0.angle_to(wp2 - m.pos) >= 0.0 and absf(m.vel.angle_to(wp2 - m.pos)) < absf(v0.angle_to(wp2 - m.pos)), "magnet steers toward the weak point")
 	var slow = quiet()
-	var g3: Dictionary = slow.spawn_giant("monday_clone", 900.0, 2)
+	var g3: Dictionary = slow.spawn_giant("monday_clone", SPOT, 2)
 	var wp3: Vector2 = slow.point_pos(g3, g3["points"][0])
 	slow.pos = wp3 - Vector2(130, 30)
 	slow.vel = Vector2(slow.slash_speed() * 0.5, 0)
@@ -589,8 +675,8 @@ func test_assist_pressure() -> void:
 	# Pressure: specialty difficulty scales giant speed and spawn rate.
 	var lo = quiet({"pressure": 1.0})
 	var hi = quiet({"pressure": 1.5})
-	var ga: Dictionary = lo.spawn_giant("monday_clone", 900.0, 2)
-	var gb: Dictionary = hi.spawn_giant("monday_clone", 900.0, 2)
+	var ga: Dictionary = lo.spawn_giant("monday_clone", SPOT, 2)
+	var gb: Dictionary = hi.spawn_giant("monday_clone", SPOT, 2)
 	check(absf(hi._walk_speed(gb) - lo._walk_speed(ga) * 1.5) < 0.01, "pressure scales walk speed")
 	# Difficulty labels: sorted easy -> hard, distinct, easiest is unlocked at rank 1.
 	var order: Array = Meta.tracks_by_difficulty()

@@ -55,7 +55,7 @@
 | ID | 名稱 | English | 效果 |
 |---|---|---|---|
 | `freeze` | 時間暫停 | Time Stop | 所有巨人凍結 8 秒（不走、不攻擊）。 |
-| `low_gravity` | 低重力 | Low Gravity | 接下來 12 秒重力只剩 40%，盡情飛！ |
+| `low_gravity` | 失重順風 | Zero-G Tailwind | 接下來 12 秒飛行速度 +40%，衝刺減速變慢 |
 | `double_pay` | 雙倍薪水 | Double Pay | 本班剩下的時間分數 ×2。 |
 | `free_coffee` | 無限咖啡 | Bottomless Coffee | 接下來 15 秒拉繩不耗咖啡，而且門檻速度 -30%。 |
 | `auto_reply` | 自動回覆 | Auto-Reply | 接下來 15 秒，每 2.5 秒自動砍掉一個弱點。 |

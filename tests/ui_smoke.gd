@@ -45,9 +45,13 @@ func _process(delta: float) -> bool:
 				bot.update(ds.sh, 0.05)
 				ds.sh.tick(0.05)
 				ds._drain_events()
-			ds._on_press(ds.sh.anchors_static[1])
+			ds._on_stick(Vector2(1, 0))
+			ds._on_dash()
+			ds._on_grapple_down()
 			ds.sh.tick(0.1)
 			ds._on_release()
+			ds._on_stick(Vector2.ZERO)
+			ds._poll_keys()
 			ds._drain_events()
 			print("swing served ", ds.sh.served, " score ", ds.sh.score)
 			wait = 0.6
@@ -134,8 +138,11 @@ func _process(delta: float) -> bool:
 			print("screen: ", main.current_name, " training=", G.training)
 			var ds = main.current
 			ds._tr_next()
-			ds._on_press(ds.sh.anchors_static[2])
-			ds.sh.tick(0.2)
+			ds._on_stick(Vector2(1, 0))
+			ds.sh.tick(0.5)
+			ds.sh.flown += 500.0
+			ds._tr_tick(0.0)
+			ds._on_dash()
 			ds._drain_events()
 			ds._on_release()
 			ds._drain_events()

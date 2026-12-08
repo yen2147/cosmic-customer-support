@@ -7,7 +7,7 @@ static var lang: String = "zh"
 const TIER_NAMES := [["正常", "Normal"], ["異常", "Anomalous"], ["扭曲", "Distorted"], ["臨界", "Critical"]]
 const TIER_DESC := [
 	["現實運作正常。被打中、巨人踩到客服中心、時間流逝都會讓崩壞上升。", "Reality is normal. Getting hit, stomps and time raise Glitch."],
-	["異常（30+）：重力開始忽強忽弱。", "Anomalous (30+): gravity starts to wobble."],
+	["異常（30+）：城市上空出現亂流，會把你吹偏。", "Anomalous (30+): turbulence starts pushing you around."],
 	["扭曲（60+）：分數 ×1.5，但巨人走得更快。", "Distorted (60+): score ×1.5, but giants walk faster."],
 	["臨界（90+）：分數 ×2。達到 100 觸發現實改寫，選一條新的物理法則！", "Critical (90+): score ×2. Hit 100 to Rewrite Reality!"],
 ]
@@ -69,7 +69,7 @@ const UI := {
 	"stats": ["值班紀錄", "Shift Report"],
 	"main_menu": ["回到主選單", "Main Menu"],
 	"retry": ["再值一次班", "Another Shift"],
-	"keyboard_hint": ["滑鼠：按住＝射繩拉近，放開＝飛出 · Esc 暫停", "Mouse: hold = fire rope & reel, release = fly · Esc pause"],
+	"keyboard_hint": ["鍵盤：WASD 飛行 · 空白鍵 衝刺 · Shift 鉤索 · Esc 暫停", "Keyboard: WASD fly · Space dash · Shift grapple · Esc pause"],
 	"intent_held": ["保留中，跳過行動", "On Hold — skipping"],
 	"overtime": ["加班時間！敵人越來越暴躁", "OVERTIME! Enemies grow furious"],
 	"tear": ["現實撕裂！", "Reality tears!"],
