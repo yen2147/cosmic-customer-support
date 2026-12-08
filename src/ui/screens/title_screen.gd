@@ -124,12 +124,21 @@ func build() -> void:
 	var m: Dictionary = Game.meta
 	var stats := ("Shifts %d · Cleared %d · Best floor %d" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])]) if Loc.lang == "en" else ("值班 %d 次 · 通關 %d 次 · 最高樓層 %d" % [int(m["runs"]), int(m["wins"]), int(m["best_floor"])])
 	vb.add_child(UI.label(stats, 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	var Meta = load("res://src/data/meta.gd")
+	var rk: int = Game.rank()
+	var pr: Array = Meta.xp_to_next(int(m.get("xp", 0)))
+	var u: Dictionary = Meta.next_unlock(rk)
+	var rank_t := ("Rank %d" % rk) if en else ("職級 %d" % rk)
+	if not u.is_empty():
+		rank_t += ("  ·  next: %s (%d XP)" % [Loc.pick(u, "name"), int(pr[1]) - int(pr[0])]) if en else ("  ·  下一個解鎖：%s（還差 %d XP）" % [Loc.pick(u, "name"), int(pr[1]) - int(pr[0])])
+	var rl := UI.label(rank_t, 16, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(rl)
 	vb.add_child(UI.label("v%s · Godot · Font: Cubic 11 (free license)" % Game.VERSION, 13, Color("5a5478"), HORIZONTAL_ALIGNMENT_CENTER))
 
 func _start(seed_value: int) -> void:
-	Audio.sfx("stamp")
-	Game.new_run(seed_value)
-	Game.resume_run()
+	Audio.sfx("click")
+	Game.goto("draft", {"seed": seed_value})
 
 func _handbook() -> void:
 	var en := Loc.lang == "en"

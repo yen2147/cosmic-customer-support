@@ -8,18 +8,34 @@ const Enemies = preload("res://src/data/enemies.gd")
 const Relics = preload("res://src/data/relics.gd")
 const Events = preload("res://src/data/events.gd")
 const Battle = preload("res://src/core/battle.gd")
+const Meta = preload("res://src/data/meta.gd")
+## Global enemy toughness (tuned with the bot sims after specialties + combo rewards were added).
+const ENEMY_HP := 1.15
+const ENEMY_DMG := 1.3
 
 const VERSION := 1
 
 var data: Dictionary = {}
 
-func new_run(seed_value: int) -> void:
+## opts: {track: specialty id or "", rank: meta rank (unlocks), overtime: bool}
+## Defaults (no opts) = everything unlocked, no specialty — used by tests and simulations.
+func new_run(seed_value: int, opts: Dictionary = {}) -> void:
 	var deck := []
 	for id in Cards.STARTER_DECK:
 		deck.append({"id": id, "up": false})
+	var rank := int(opts.get("rank", 99))
+	var track: String = opts.get("track", "")
+	var relics := ["lanyard"]
+	if Meta.TRACKS.has(track):
+		deck.append({"id": Meta.TRACKS[track]["card"], "up": false})
+		relics.append(Meta.TRACKS[track]["relic"])
+	if Meta.has(rank, "mug_start") and opts.has("rank"):
+		relics.append("coffee_mug")
+	var gold := 99 + (40 if Meta.has(rank, "bonus_gold") and opts.has("rank") else 0)
 	data = {
-		"version": VERSION, "seed": seed_value, "hp": 60, "max_hp": 60, "gold": 99,
-		"deck": deck, "relics": ["lanyard"], "map": MapGen.generate(seed_value),
+		"version": VERSION, "seed": seed_value, "hp": 60, "max_hp": 60, "gold": gold,
+		"track": track, "rank": rank, "overtime": bool(opts.get("overtime", false)), "meta_run": opts.has("rank"),
+		"deck": deck, "relics": relics, "map": MapGen.generate(seed_value),
 		"pos": "", "floor": 0, "seen_events": [], "events_at": {}, "shops": {}, "last_encounter": [],
 		"stats": {"battles": 0, "elites": 0, "complaints": 0, "rewrites": 0, "damage": 0, "cards_played": 0, "max_glitch": 0},
 		"finished": false, "victory": false, "intro_seen": false, "boss_intro_seen": false,
@@ -36,6 +52,7 @@ func load_data(d: Dictionary) -> bool:
 func _normalize() -> void:
 	for k in ["seed", "hp", "max_hp", "gold", "floor"]:
 		data[k] = int(data[k])
+	data["rank"] = int(data.get("rank", 99))
 	var nodes: Dictionary = data["map"]["nodes"]
 	for key in nodes.keys():
 		var n: Dictionary = nodes[key]
@@ -108,7 +125,8 @@ func make_battle(key: String):
 	var b = Battle.new()
 	var enc := encounter_for(key)
 	data["last_encounter"] = enc
-	b.setup(data["deck"], enc, battle_seed(key), {"hp": data["hp"], "max_hp": data["max_hp"], "relics": data["relics"]})
+	b.setup(data["deck"], enc, battle_seed(key), {"hp": data["hp"], "max_hp": data["max_hp"], "relics": data["relics"],
+		"enemy_hp_mult": ENEMY_HP * (1.2 if data.get("overtime", false) else 1.0), "enemy_dmg_mult": ENEMY_DMG})
 	return b
 
 ## Apply battle outcome. Returns rewards dict for the reward screen.
@@ -156,15 +174,39 @@ func roll_rarity(rng, mode: String) -> String:
 	return rng.weighted(w)
 
 func card_choices(rng, mode: String, n: int = 3) -> Array:
+	if mode != "shop" and data.get("meta_run", false) and Meta.has(int(data.get("rank", 99)), "four_choices"):
+		n = maxi(n, 4)
 	var out := []
 	var guard := 0
+	var track: String = data.get("track", "")
+	# One choice always fits your specialty, so the deck grows an identity.
+	if track != "" and mode != "shop":
+		var tp := []
+		var rars: Array = ["common", "uncommon"] if mode == "normal" else ["common", "uncommon", "rare"]
+		for r in rars:
+			for id in _unlocked_pool(r):
+				if Cards.CARDS[id]["type"] == track:
+					tp.append(id)
+		if not tp.is_empty():
+			out.append(rng.pick(tp))
 	while out.size() < n and guard < 50:
 		guard += 1
-		var pool: Array = Cards.reward_pool(roll_rarity(rng, mode))
+		var pool: Array = _unlocked_pool(roll_rarity(rng, mode))
 		var id = rng.pick(pool)
 		if id != null and not id in out:
 			out.append(id)
 	return out
+
+func _unlocked_pool(rarity: String) -> Array:
+	var pool: Array = Cards.reward_pool(rarity)
+	if not Meta.has(int(data.get("rank", 99)), "rares"):
+		var filtered := []
+		for id in pool:
+			if not id in Meta.LOCKED_RARES:
+				filtered.append(id)
+		# Every rare is locked before rank 3: a rare roll becomes an uncommon one.
+		return filtered if not filtered.is_empty() else _unlocked_pool("uncommon")
+	return pool
 
 func random_relic(rng, rarity: String = "") -> String:
 	var pool := []

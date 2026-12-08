@@ -4,9 +4,10 @@ extends Node
 const RunState = preload("res://src/core/run_state.gd")
 const Save = preload("res://src/core/save_system.gd")
 const Loc = preload("res://src/data/loc.gd")
+const Meta = preload("res://src/data/meta.gd")
 
 const META_VERSION := 1
-const VERSION := "0.2.1"
+const VERSION := "0.3.0"
 
 var run = null
 var meta: Dictionary = {}
@@ -28,12 +29,13 @@ func _ready() -> void:
 		settings["sfx"] = maxf(float(settings["sfx"]), 0.85)
 		settings["ui_scale"] = 1.0
 		settings["settings_v"] = 2
-	meta = {"version": META_VERSION, "flags": {}, "clues": 0, "runs": 0, "wins": 0, "best_floor": 0, "intro_seen": false}
+	meta = {"version": META_VERSION, "flags": {}, "clues": 0, "runs": 0, "wins": 0, "best_floor": 0, "intro_seen": false, "xp": 0}
 	var m := Save.read_json(Save.META_PATH)
 	if int(m.get("version", 0)) == META_VERSION:
 		for k in m.keys():
 			meta[k] = m[k]
 	meta["clues"] = int(meta["clues"])
+	meta["xp"] = int(meta.get("xp", 0))
 	apply_settings()
 
 func _default_lang() -> String:
@@ -66,11 +68,19 @@ func has_saved_run() -> bool:
 	var d := Save.read_json(Save.RUN_PATH)
 	return not d.is_empty() and int(d.get("version", 0)) == RunState.VERSION and not d.get("finished", false)
 
-func new_run(seed_value: int = -1) -> void:
+var last_xp: Dictionary = {}   # result screen: {rows, before, after}
+var last_track := ""
+
+func rank() -> int:
+	return Meta.rank_for(int(meta.get("xp", 0)))
+
+func new_run(seed_value: int = -1, track: String = "", overtime: bool = false) -> void:
 	if seed_value < 0:
 		seed_value = absi(int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) % 1000000000
 	run = RunState.new()
-	run.new_run(seed_value)
+	if track != "":
+		last_track = track
+	run.new_run(seed_value, {"track": track, "rank": rank(), "overtime": overtime})
 	meta["runs"] = int(meta["runs"]) + 1
 	save_meta()
 	save_run()
@@ -91,6 +101,10 @@ func end_run(victory: bool) -> void:
 	meta["best_floor"] = maxi(int(meta["best_floor"]), int(run.data["floor"]))
 	if victory:
 		meta["wins"] = int(meta["wins"]) + 1
+	var rows := Meta.run_xp(run.data)
+	var before := int(meta.get("xp", 0))
+	meta["xp"] = before + Meta.total(rows)
+	last_xp = {"rows": rows, "before": before, "after": int(meta["xp"])}
 	save_meta()
 	Save.delete(Save.RUN_PATH)
 

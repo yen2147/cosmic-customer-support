@@ -121,8 +121,16 @@ func _process(delta: float) -> bool:
 			root.size = Vector2i(1280, 720)
 			G.goto("result", {"victory": true})
 		17:
-			G.goto("title")
+			G.goto("draft", {"seed": 99})
 		18:
+			print("screen: ", main.current_name)
+			main.current._pick = "negotiate"
+			main.current._overtime = true
+			main.current._start()
+		19:
+			print("screen: ", main.current_name, " track=", G.run.data["track"])
+			G.goto("title")
+		20:
 			print("screen: ", main.current_name)
 			print("UI SMOKE DONE")
 			quit(0)

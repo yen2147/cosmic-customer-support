@@ -11,6 +11,7 @@ const SCREENS := {
 	"rest": "res://src/ui/screens/rest_screen.gd",
 	"event": "res://src/ui/screens/event_screen.gd",
 	"result": "res://src/ui/screens/result_screen.gd",
+	"draft": "res://src/ui/screens/draft_screen.gd",
 }
 
 var screen_layer: Control

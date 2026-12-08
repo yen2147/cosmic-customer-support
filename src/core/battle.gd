@@ -14,7 +14,7 @@ const REWRITE_RESET := 25
 const OVERTIME_TURN := 15        # enemies gain Drive every turn after this: battles always end
 const HARD_TURN_CAP := 60        # absolute safety net
 const MAX_RESOLUTIONS := 300     # per action; guards against effect loops
-const MAX_DEVICES := 3
+const MAX_DEVICES := 4
 const MAX_DRAW_PER_CALL := 10
 const TIER_NAMES := ["正常", "異常", "扭曲", "臨界"]
 const TIER_NAMES_EN := ["Normal", "Anomalous", "Distorted", "Critical"]
@@ -46,12 +46,19 @@ var stats := {"damage_dealt": 0, "damage_taken": 0, "cards_played": 0, "max_glit
 var warnings: Array = []
 var _uid := 0
 var _resolutions := 0
+var enemy_hp_mult := 1.0
+var enemy_dmg_mult := 1.0
+
+## Chain (連續處理): rewards for the Nth card played in one turn. Makes sequencing matter.
+const CHAIN_REWARDS := {3: "draw", 5: "energy", 7: "blast"}
 
 # ------------------------------------------------------------------ setup
 
 ## deck: [{id, up}], enemy_ids: [String], opts: {hp, max_hp, relics:[ids]}
 func setup(deck: Array, enemy_ids: Array, seed_value: int, opts: Dictionary = {}) -> void:
 	rng = Rng.new(seed_value)
+	enemy_hp_mult = float(opts.get("enemy_hp_mult", 1.0))
+	enemy_dmg_mult = float(opts.get("enemy_dmg_mult", 1.0))
 	player = {"is_player": true, "uid": 0, "hp": int(opts.get("hp", 60)), "max_hp": int(opts.get("max_hp", 60)), "block": 0, "statuses": {}}
 	_uid = 1
 	for c in deck:
@@ -69,7 +76,7 @@ func make_card(id: String, up: bool = false, temp: bool = false) -> Dictionary:
 func _make_enemy(id: String) -> Dictionary:
 	var def := Enemies.get_def(id)
 	_uid += 1
-	var hp: int = rng.randi_range(int(def["hp"][0]), int(def["hp"][1]))
+	var hp: int = int(round(rng.randi_range(int(def["hp"][0]), int(def["hp"][1])) * enemy_hp_mult))
 	var e := {"is_player": false, "uid": _uid, "id": id, "def": def, "hp": hp, "max_hp": hp, "block": 0,
 		"statuses": {}, "alive": true, "intent": "", "ai_index": 0, "last_moves": [], "ai_phase": 0, "complaint_done": false}
 	var ai: Dictionary = def["ai"]
@@ -314,12 +321,28 @@ func play_card(idx: int, target_uid: int = -1) -> bool:
 		_emit({"t": "exhaust", "id": card["id"]})
 	else:
 		discard.append(card)
+	if not is_over():
+		_chain_reward(int(turn_stats["played"]))
 	_check_complaints("play")
 	if _check_end():
 		return true
 	if rewrite_pending and phase == "player":
 		_begin_rewrite()
 	return true
+
+func _chain_reward(n: int) -> void:
+	var reward: String = CHAIN_REWARDS.get(n, "")
+	if n >= 2:
+		_emit({"t": "chain", "n": n, "reward": reward})
+	match reward:
+		"draw":
+			draw_cards(1)
+		"energy":
+			gain_energy(1)
+		"blast":
+			deal_damage_all(6, "chain")
+	if reward != "":
+		stats["chains"] = int(stats.get("chains", 0)) + 1
 
 func _targets(mode: String, target) -> Array:
 	match mode:
@@ -690,7 +713,7 @@ func intent_info(e: Dictionary) -> Dictionary:
 	return info
 
 func calc_enemy_attack(e: Dictionary, base: int) -> int:
-	var dmg := base + status(e, "strength")
+	var dmg := int(round((base + status(e, "strength")) * enemy_dmg_mult))
 	if glitch_tier() >= 2:
 		dmg += 1
 	if status(e, "weak") > 0:

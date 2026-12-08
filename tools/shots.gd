@@ -7,6 +7,7 @@ var step := 0
 var wait := 1.0
 var main: Node
 var out := ""
+var drafted := false
 
 func _initialize() -> void:
 	out = OS.get_environment("SHOT_DIR")
@@ -35,13 +36,17 @@ func _process(delta: float) -> bool:
 		return false
 	wait = 0.8
 	var G = root.get_node("Game")
+	if step == 1 and not drafted:
+		drafted = true
+		_shot("draft")
+		G.meta["tutorial_done"] = false
+		main.current._start()
+		wait = 1.2
+		return false
 	match step:
 		0:
 			_shot("title")
-			G.meta["tutorial_done"] = false
-			G.new_run(4242)
-			G.resume_run()
-			wait = 1.2
+			G.goto("draft", {"seed": 4242})
 		1:
 			_shot("intro")
 			for c in main.overlay_layer.get_children():
@@ -65,10 +70,10 @@ func _process(delta: float) -> bool:
 				for j in bs.b.hand.size():
 					if bs.b.play_block_reason(j) == "":
 						bs.selected_idx = -1
-						bs._select(j)
-						bs._try_play_selected()
+						bs.busy = false
+						bs._play(j, bs.b.living_enemies()[0]["uid"])
 						break
-			wait = 2.0
+			wait = float(OS.get_environment("SHOT_COMBO_WAIT")) if OS.get_environment("SHOT_COMBO_WAIT") != "" else 2.0
 		5:
 			_shot("battle_after")
 			var bs = main.current
@@ -111,9 +116,15 @@ func _process(delta: float) -> bool:
 		12:
 			_shot("settings")
 			main.open_settings()
+			var M = load("res://src/data/meta.gd")
+			var rows: Array = M.run_xp(G.run.data)
+			G.last_xp = {"rows": rows, "before": 80, "after": 80 + M.total(rows) + 40}
 			G.goto("result", {"victory": false})
+			wait = 3.0
 		13:
 			_shot("result")
+			for c in main.overlay_layer.get_children():
+				c.queue_free()
 			G.goto("title")
 			main.current._handbook()
 		14:

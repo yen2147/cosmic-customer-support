@@ -387,6 +387,78 @@ func _layout_hand(animate: bool) -> void:
 			cv.modulate.a = 1.0
 			cv.scale = Vector2(1.06, 1.06) if i == selected_idx else Vector2.ONE
 
+## "Cards played this turn" ladder: next reward is shown so the player plans a combo.
+func _chain_hint() -> String:
+	var n := int(b.turn_stats.get("played", 0))
+	var en := Loc.lang == "en"
+	for k in [3, 5, 7]:
+		if n < k:
+			return ("Combo %d/%d → %s" % [n, k, _chain_reward_text(b.CHAIN_REWARDS[k])]) if en else ("連續處理 %d/%d → %s" % [n, k, _chain_reward_text(b.CHAIN_REWARDS[k])])
+	return ("Combo ×%d!" % n) if en else ("連續處理 ×%d！" % n)
+
+func _chain_reward_text(r: String) -> String:
+	var en := Loc.lang == "en"
+	match r:
+		"draw": return "Draw 1" if en else "抽 1 張"
+		"energy": return "+1 Energy" if en else "+1 能量"
+		"blast": return "6 dmg to ALL" if en else "全體 6 傷害"
+	return ""
+
+var _combo_box: Control = null
+
+func _combo_popup(n: int, reward: String) -> void:
+	var op: Control = overlay_parent()
+	if _combo_box != null and is_instance_valid(_combo_box):
+		_combo_box.queue_free()
+	var en := Loc.lang == "en"
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.z_index = 40
+	var big := UI.label(("COMBO ×%d" % n) if en else ("連續處理 ×%d" % n), 34 + mini(n, 7) * 3, UI.C_GOLD if reward != "" else UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	big.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	big.add_theme_constant_override("outline_size", 10)
+	box.add_child(big)
+	if reward != "":
+		var rl := UI.label(_chain_reward_text(reward), 24, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+		rl.add_theme_color_override("font_outline_color", UI.C_EDGE)
+		rl.add_theme_constant_override("outline_size", 8)
+		box.add_child(rl)
+	op.add_child(box)
+	_combo_box = box
+	var view := op.get_viewport_rect().size
+	box.size = Vector2(view.x, 0)
+	box.position = Vector2(0, view.y * 0.36)
+	box.pivot_offset = Vector2(view.x / 2.0, 30)
+	box.scale = Vector2(1.6, 1.6)
+	var tw := box.create_tween()
+	tw.tween_property(box, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.5 if reward == "" else 0.9)
+	tw.parallel().tween_property(box, "position:y", box.position.y - 30, 0.9)
+	tw.tween_property(box, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(box.queue_free)
+
+## Closed-case burst: a puff of paperwork flying out of the defeated customer.
+func _paper_burst(at: Vector2) -> void:
+	var op: Control = overlay_parent()
+	var cols := [Color("f4f1e8"), Color("ffd166"), Color("e8434f"), Color("cfc9e8")]
+	for i in 14:
+		var r := ColorRect.new()
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.color = cols[i % cols.size()]
+		r.size = Vector2(randf_range(8, 14), randf_range(10, 16))
+		r.pivot_offset = r.size / 2.0
+		r.position = at - r.size / 2.0
+		r.z_index = 30
+		op.add_child(r)
+		var ang := randf() * TAU
+		var dist := randf_range(60, 150)
+		var dest := r.position + Vector2(cos(ang), sin(ang)) * dist + Vector2(0, 40)
+		var tw := r.create_tween().set_parallel()
+		tw.tween_property(r, "position", dest, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(r, "rotation", randf_range(-6, 6), 0.7)
+		tw.tween_property(r, "modulate:a", 0.0, 0.7).set_delay(0.25)
+		tw.chain().tween_callback(r.queue_free)
+
 func _update_info() -> void:
 	if info_label == null:
 		return
@@ -403,7 +475,7 @@ func _update_info() -> void:
 		return
 	if b.phase == "player":
 		var hint := ("Tap a card to read it, tap again to play (or drag it onto an enemy)." if Loc.lang == "en" else "點卡牌看說明，再點一次打出（或拖到敵人身上）")
-		var lines := [hint]
+		var lines := [hint, _chain_hint()]
 		for e in b.living_enemies():
 			var v = enemy_views.get(e["uid"])
 			if v != null:
@@ -775,6 +847,10 @@ func _process_events(evs: Array, gen: int) -> void:
 						Game.main.shake(8.0)
 				else:
 					Audio.sfx("hit")
+					if int(ev["lost"]) >= 12:
+						Game.main.shake(4.0 + minf(float(ev["lost"]) / 3.0, 10.0))
+						Overlays.float_number(op, ("CRITICAL!" if Loc.lang == "en" else "重擊！"), UI.C_GOLD, v.sprite_center_global() - Vector2(0, 54), true)
+						await get_tree().create_timer(0.08 * sp).timeout
 				await get_tree().create_timer(0.09 * sp).timeout
 			"hp_loss":
 				var v2 = _view_for(int(ev["uid"]))
@@ -834,6 +910,7 @@ func _process_events(evs: Array, gen: int) -> void:
 				if v7 != null and is_instance_valid(v7) and v7 != player_view:
 					v7.disp_hp = 0
 					v7.refresh()
+					_paper_burst(v7.sprite_center_global())
 					v7.die()
 					Audio.sfx("stamp")
 					Audio.sfx("death", 0.06, -4.0)
@@ -892,6 +969,12 @@ func _process_events(evs: Array, gen: int) -> void:
 					Game.main.shake(12.0)
 					Overlays.toast(op, "「%s」" % line2, UI.C_HP, Vector2(-1, -1), 2.4)
 					await get_tree().create_timer(0.8 * sp).timeout
+			"chain":
+				var rw: String = ev.get("reward", "")
+				_combo_popup(int(ev["n"]), rw)
+				if rw != "":
+					Audio.sfx("coin", 0.0, -2.0)
+					await get_tree().create_timer(0.25 * sp).timeout
 			"overtime":
 				Overlays.toast(op, Loc.t("overtime"), UI.C_WARN)
 				Audio.sfx("phone")

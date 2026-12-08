@@ -50,11 +50,11 @@
 | ID | 名稱 | English | 稀有度 | 費用 | 效果 | 升級後 |
 |---|---|---|---|---|---|---|
 | `vending_machine` | 自動販賣機 | Vending Machine | common | 1 | 設置：每 2 回合開始時，獲得 1 能量。<br>歸檔。 | [0] 設置：每 2 回合開始時，獲得 1 能量。<br>歸檔。 |
-| `ergonomic_chair` | 人體工學椅 | Ergonomic Chair | common | 1 | 設置：回合結束時，獲得 4 格擋。獲得 3 格擋。<br>歸檔。 | [1] 設置：回合結束時，獲得 6 格擋。獲得 3 格擋。<br>歸檔。 |
+| `ergonomic_chair` | 人體工學椅 | Ergonomic Chair | common | 1 | 設置：回合結束時，獲得 5 格擋。獲得 3 格擋。<br>歸檔。 | [1] 設置：回合結束時，獲得 7 格擋。獲得 3 格擋。<br>歸檔。 |
 | `reminder_bot` | 提醒機器人 | Reminder Bot | common | 1 | 設置：回合開始時，隨機敵人獲得 2【文書作業】。<br>歸檔。 | [1] 設置：回合開始時，隨機敵人獲得 3【文書作業】。<br>歸檔。 |
 | `time_clock` | 打卡鐘 | Time Clock | common | 1 | 設置：回合結束時，崩壞值 +6。崩壞值 +5。<br>歸檔。 | [1] 設置：回合結束時，崩壞值 +9。崩壞值 +5。<br>歸檔。 |
 | `copier` | 影印機 | Photocopier | uncommon | 2 | 設置：回合開始時，抽 1 張卡。<br>歸檔。 | [1] 設置：回合開始時，抽 1 張卡。<br>歸檔。 |
-| `projector` | 會議室投影機 | Meeting Projector | uncommon | 2 | 設置：回合結束時，對所有敵人造成 4 傷害。<br>歸檔。 | [2] 設置：回合結束時，對所有敵人造成 6 傷害。<br>歸檔。 |
+| `projector` | 會議室投影機 | Meeting Projector | uncommon | 2 | 設置：回合結束時，對所有敵人造成 5 傷害。<br>歸檔。 | [2] 設置：回合結束時，對所有敵人造成 7 傷害。<br>歸檔。 |
 | `macro_script` | 巨集腳本 | Macro Script | rare | 1 | 立即觸發所有辦公裝置。抽 1 張卡。 | [0] 立即觸發所有辦公裝置。抽 1 張卡。 |
 
 ### 雜務
@@ -90,7 +90,7 @@
 |---|---|---|---|---|
 | `lanyard` | 無名識別證 | Blank ID Lanyard | starter | 戰鬥結束後回復 5 生命。<br>「員工資料不存在，但已完成到職程序。」 |
 | `coffee_mug` | 員工馬克杯 | Staff Mug | common | 每場戰鬥第一回合 +1 能量。 |
-| `stamp_pad` | 印泥盒 | Ink Pad | common | 每回合第一張強制執行卡 +4 傷害。 |
+| `stamp_pad` | 印泥盒 | Ink Pad | common | 每回合第一張強制執行卡 +3 傷害。 |
 | `glitch_crystal` | 故障水晶 | Glitch Crystal | uncommon | 戰鬥開始時崩壞值 +25。 |
 | `union_card` | 工會會員卡 | Union Card | uncommon | 戰鬥開始時，免費設置一台人體工學椅。 |
 | `legal_pad` | 法律便條紙 | Legal Pad | common | 每當你讓敵人進入「保留中」，獲得 5 格擋。 |

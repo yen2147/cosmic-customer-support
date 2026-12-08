@@ -9,7 +9,7 @@ const INFO := {
 	"coffee_mug": {"name": "員工馬克杯", "name_en": "Staff Mug", "icon": "i_mug", "rarity": "common",
 		"desc": "每場戰鬥第一回合 +1 能量。", "desc_en": "+1 Energy on the first turn of each battle."},
 	"stamp_pad": {"name": "印泥盒", "name_en": "Ink Pad", "icon": "i_ink", "rarity": "common",
-		"desc": "每回合第一張強制執行卡 +4 傷害。", "desc_en": "Your first Enforce card each turn deals +4 damage."},
+		"desc": "每回合第一張強制執行卡 +3 傷害。", "desc_en": "Your first Enforce card each turn deals +3 damage."},
 	"glitch_crystal": {"name": "故障水晶", "name_en": "Glitch Crystal", "icon": "i_crystal", "rarity": "uncommon",
 		"desc": "戰鬥開始時崩壞值 +25。", "desc_en": "Start each battle with 25 Glitch."},
 	"union_card": {"name": "工會會員卡", "name_en": "Union Card", "icon": "i_union", "rarity": "uncommon",
@@ -67,7 +67,7 @@ class CoffeeMug extends "res://src/core/modifier.gd":
 class StampPad extends "res://src/core/modifier.gd":
 	func outgoing_damage(b, def: Dictionary, amount: int) -> int:
 		if def.get("type", "") == "enforce" and int(b.turn_stats.get("enforce", 0)) == 0:
-			return amount + 4
+			return amount + 3
 		return amount
 
 class GlitchCrystal extends "res://src/core/modifier.gd":
