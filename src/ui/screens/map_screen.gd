@@ -145,7 +145,7 @@ func _draw_paths() -> void:
 		var cp := _node_pos(nodes[pos])
 		_map_canvas.draw_rect(Rect2(cp - Vector2(38, 38), Vector2(76, 76)), Color(0.37, 0.89, 1.0, 0.25))
 		var pl: Texture2D = PixelArt.tex("player")
-		_map_canvas.draw_texture_rect(pl, Rect2(cp + Vector2(30, -40), pl.get_size() * 1.6), false)
+		_map_canvas.draw_texture_rect(pl, Rect2(cp + Vector2(30, -40), Vector2(PixelArt.size_of("player")) * 1.6), false)
 
 func _scroll_to_current() -> void:
 	# Wait for layout so the ScrollContainer knows its size and scroll range.

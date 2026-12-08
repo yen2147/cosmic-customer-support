@@ -84,11 +84,11 @@ func _build_portrait() -> void:
 	enemy_area.alignment = BoxContainer.ALIGNMENT_CENTER
 	enemy_area.add_theme_constant_override("separation", 4)
 	vb.add_child(enemy_area)
-	_add_enemies(enemy_area, 7.0)
+	_add_enemies(enemy_area, 8.0)
 	var prow := HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 8)
 	player_view = CombatantView.new()
-	player_view.setup(b.player, b, "player", 4.4)
+	player_view.setup(b.player, b, "player", 5.0)
 	player_view.custom_minimum_size = Vector2(150, 150)
 	prow.add_child(player_view)
 	var side := VBoxContainer.new()
@@ -152,7 +152,7 @@ func _build_landscape() -> void:
 	enemy_area.alignment = BoxContainer.ALIGNMENT_CENTER
 	enemy_area.add_theme_constant_override("separation", 24)
 	center.add_child(enemy_area)
-	_add_enemies(enemy_area, 4.5)
+	_add_enemies(enemy_area, 5.0)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 10)
 	vb.add_child(bottom)

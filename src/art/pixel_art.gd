@@ -4,6 +4,9 @@ extends RefCounted
 ## and every sprite stays crisp at any integer scale (nearest filtering).
 
 const OUTLINE := Color("1a1424")
+## Characters drawn at 2 texels per logical pixel (tools/gen_sprites.py). They report a logical
+## size_of() of half their texel size, so every screen keeps the same on-screen footprint.
+const HD = preload("res://src/art/sprites_hd.gd")
 
 const PAL := {
 	"w": "f4f1e8", "g": "b8b5c4", "G": "7d7a8c", "d": "4a4658", "D": "2e2a3a",
@@ -444,6 +447,8 @@ static func has_sprite(id: String) -> bool:
 	return SPRITES.has(id) or ICONS.has(id)
 
 static func _grid(id: String) -> Array:
+	if HD.SPRITES.has(id):
+		return HD.SPRITES[id]
 	if SPRITES.has(id):
 		return SPRITES[id]
 	if ICONS.has(id):
@@ -470,7 +475,7 @@ static func tex(id: String, mode: String = "", outline: bool = true) -> Texture2
 			var ch := row[x]
 			if ch == "." or ch == " ":
 				continue
-			var col := Color(PAL.get(ch, "ff00ff"))
+			var col := Color(PAL.get(ch, HD.EXTRA_PAL.get(ch, "ff00ff")))
 			if ch == "?":
 				col = Color(PAL["r"])
 			if mode == "flash":
@@ -495,7 +500,12 @@ static func size_of(id: String) -> Vector2i:
 	var w := 0
 	for row in grid:
 		w = maxi(w, row.length())
+	if HD.SPRITES.has(id):
+		return Vector2i(ceili((w + 2) / 2.0), ceili((grid.size() + 2) / 2.0))
 	return Vector2i(w + 2, grid.size() + 2)
+
+static func is_hd(id: String) -> bool:
+	return HD.SPRITES.has(id)
 
 ## Writes every sprite/icon to PNG (for the art asset deliverable / store screenshots).
 static func export_all(dir: String, scale: int = 4) -> int:

@@ -6,7 +6,7 @@ const Save = preload("res://src/core/save_system.gd")
 const Loc = preload("res://src/data/loc.gd")
 
 const META_VERSION := 1
-const VERSION := "0.2.0"
+const VERSION := "0.2.1"
 
 var run = null
 var meta: Dictionary = {}
