@@ -12,6 +12,15 @@ extends RefCounted
 ##   glitch_at_most_end{n}  spend_all_energy{}
 
 const ENEMIES := {
+	"trainee": {
+		"name": "受訓用假客戶", "name_en": "Training Customer", "sprite": "monday_clone", "case": "#0000",
+		"hp": [20, 20], "training": true,
+		"moves": {
+			"jab": {"name": "練習客訴", "intent": "attack", "effects": [{"op": "attack", "amount": 6}]},
+			"jab2": {"name": "再練一次", "intent": "attack", "effects": [{"op": "attack", "amount": 7}]},
+		},
+		"ai": {"type": "cycle", "order": ["jab", "jab2"]},
+	},
 	"late_notice": {
 		"name": "遲到通知", "name_en": "Late Notice", "sprite": "late_notice", "case": "#0117",
 		"hp": [22, 26],

@@ -22,7 +22,7 @@ func build() -> void:
 	vb.add_child(UI.expand_spacer())
 	var case_l := UI.label("CASE #000000 · " + ("STATUS: NOT CREATED" if Loc.lang == "en" else "狀態：未建立"), 15, UI.C_GLITCH, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(case_l)
-	var title := UI.label(Loc.UI["title"][0], 60, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := UI.label(Loc.UI["title"][0], 48 if Platform.landscape else 60, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
 	title.add_theme_constant_override("outline_size", 12)
 	title.add_theme_color_override("font_shadow_color", UI.C_GLITCH)
@@ -91,9 +91,20 @@ func build() -> void:
 			if Game.continue_run():
 				Game.resume_run()
 			else:
-				Overlays.toast(overlay_parent(), "Save could not be loaded" if Loc.lang == "en" else "存檔無法讀取", UI.C_WARN), 26, Color("2f6f5a")))
-	btns.add_child(UI.button(Loc.t("new_run"), func(): _start(-1), 26, Color("6a2f7a") if Game.has_saved_run() else Color("2f6f5a")))
-	btns.add_child(UI.button(Loc.t("how_to"), _handbook, 22))
+				Overlays.toast(overlay_parent(), "Save could not be loaded" if Loc.lang == "en" else "存檔無法讀取", UI.C_WARN), 22 if Platform.landscape else 26, Color("2f6f5a")))
+	btns.add_child(UI.button(Loc.t("new_run"), func(): _start(-1), 22 if Platform.landscape else 26, Color("6a2f7a") if Game.has_saved_run() else Color("2f6f5a")))
+	btns.add_child(_daily_button())
+	var help_row := HBoxContainer.new()
+	help_row.add_theme_constant_override("separation", 8)
+	var tb := UI.button("Training" if en else "新人訓練", func():
+		Audio.sfx("click")
+		Game.start_training(), 22, Color("2f5a6f"))
+	tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	help_row.add_child(tb)
+	var hbtn := UI.button(Loc.t("how_to"), _handbook, 22)
+	hbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	help_row.add_child(hbtn)
+	btns.add_child(help_row)
 	var seed_row := HBoxContainer.new()
 	seed_row.add_theme_constant_override("separation", 8)
 	var seed_edit := LineEdit.new()
@@ -110,10 +121,12 @@ func build() -> void:
 			_start(absi(t.hash()) % 1000000000)
 		else:
 			_start(-1), 20))
-	if Platform.landscape:
+	if Platform.landscape and not Platform.is_web:
 		btns.add_child(seed_row)
 	if Platform.is_desktop and not Platform.is_web:
-		btns.add_child(UI.button(Loc.t("quit"), func(): get_tree().quit(), 20))
+		seed_row.add_child(UI.button(Loc.t("quit"), func(): get_tree().quit(), 18))
+		if not seed_row.is_inside_tree() and seed_row.get_parent() == null:
+			btns.add_child(seed_row)
 	lower.add_child(btns)
 	if Platform.landscape:
 		pitch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -138,6 +151,9 @@ func build() -> void:
 
 func _start(seed_value: int) -> void:
 	Audio.sfx("click")
+	if not Game.training_done() and seed_value < 0:
+		Game.start_training()   # first time: learn by doing (2 short turns)
+		return
 	Game.goto("draft", {"seed": seed_value})
 
 func _handbook() -> void:
@@ -148,3 +164,129 @@ func _handbook() -> void:
 	else:
 		body = "目標：一路往上，打倒魔王「永恆星期一」。\n\n1. 打出卡牌，把客戶的生命打到 0 ＝ 結案。\n2. 敵人頭上的圖示是他「下回合」要做的事，劍＝要打你。\n3. 每回合 3 點能量，用完就按「結束回合」。藍色格擋可以擋傷害。\n4. 黃色「! 訴求」：照做的話，客戶會暫停一回合，你還有獎金。\n5. 紫色卡會提升「現實崩壞指數」，滿 100 可以改寫一條宇宙規則。\n6. 打贏可以挑新卡，牌組越來越強。輸了就重新值班（故事會延續）。"
 	Overlays.info(overlay_parent(), Loc.t("how_to"), body, "i_lanyard")
+
+
+const Daily = preload("res://src/data/daily.gd")
+const MetaD = preload("res://src/data/meta.gd")
+
+func _daily_button() -> Button:
+	var en := Loc.lang == "en"
+	var d: Dictionary = Daily.ensure(Game.meta)
+	var ready := 0
+	for m in d["missions"]:
+		if Daily.is_done(m) and not m["claimed"]:
+			ready += 1
+	if d["challenge_won"] and not d["challenge_claimed"]:
+		ready += 1
+	var t := "Daily missions & challenge" if en else "每日任務・今日挑戰"
+	if ready > 0:
+		t += ("  (%d to claim!)" % ready) if en else ("（%d 個可領取！）" % ready)
+	var b := UI.button(t, _daily_panel, 20, Color("7a5a1a") if ready > 0 else Color("4a3a6a"))
+	if ready > 0:
+		var tw := b.create_tween().set_loops()
+		tw.tween_property(b, "modulate", Color(1.25, 1.15, 0.8), 0.5)
+		tw.tween_property(b, "modulate", Color.WHITE, 0.5)
+	return b
+
+func _daily_panel() -> void:
+	Audio.sfx("click")
+	var en := Loc.lang == "en"
+	var d: Dictionary = Daily.ensure(Game.meta)
+	var root := Overlays._dim(overlay_parent(), 0.7)
+	var p := UI.panel(UI.C_PANEL2, 4)
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var w := minf(600.0, Platform.logical_size().x - 28)
+	p.custom_minimum_size = Vector2(w, 0)
+	root.add_child(p)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	p.add_child(vb)
+	vb.add_child(UI.label(("Daily missions · %s" if en else "每日任務 · %s") % d["date"], 24, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("Progress counts across every shift today. Resets at midnight." if en else "今天所有值班都會累積進度，午夜重置。", 15, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	var refresh := func():
+		root.queue_free()
+		Game.save_meta()
+		rebuild()
+		_daily_panel.call_deferred()
+	for i in d["missions"].size():
+		var m: Dictionary = d["missions"][i]
+		var info: Dictionary = Daily.MISSIONS[m["id"]]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_child(UI.label(Daily.label(m, en), 19, UI.C_TEXT))
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(0, 14)
+		bar.max_value = float(info["goal"])
+		bar.value = minf(float(m["prog"]), float(info["goal"]))
+		bar.add_theme_stylebox_override("fill", UI.flat(UI.C_GOOD if Daily.is_done(m) else UI.C_ACCENT, 3))
+		bar.add_theme_stylebox_override("background", UI.flat(Color("15112a"), 3))
+		tv.add_child(bar)
+		tv.add_child(UI.label("%d / %d  ·  +%d XP" % [mini(int(m["prog"]), int(info["goal"])), int(info["goal"]), int(info["xp"])], 14, UI.C_DIM))
+		row.add_child(tv)
+		var idx: int = i
+		var cb: Button
+		if m["claimed"]:
+			cb = UI.button("Claimed" if en else "已領取", func(): pass, 16)
+			cb.disabled = true
+		elif Daily.is_done(m):
+			cb = UI.button("Claim" if en else "領取", func():
+				var r0 := Game.rank()
+				var xp := Daily.claim(Game.meta, idx)
+				Audio.sfx("coin")
+				_claimed_toast(xp, r0)
+				refresh.call(), 18, Color("2f6f5a"))
+		else:
+			cb = UI.button("—", func(): pass, 16)
+			cb.disabled = true
+		cb.custom_minimum_size = Vector2(96, 52)
+		row.add_child(cb)
+		vb.add_child(row)
+	vb.add_child(UI.spacer(4))
+	var c := Daily.challenge(d["date"])
+	var tw: Dictionary = Daily.TWISTS[c["twist"]]
+	var tr: Dictionary = MetaD.TRACKS[c["track"]]
+	var cp := UI.panel(Color("3a1a50"), 3)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 6)
+	cp.add_child(cv)
+	cv.add_child(UI.label(("Today's challenge: %s" if en else "今日挑戰：%s") % Loc.pick(tw, "name"), 21, UI.C_GLITCH))
+	var dl := UI.wrap_label(("Same map for everyone today. Specialty: %s. %s" if en else "今天每個人都是同一張地圖。專長固定：%s。%s") % [Loc.pick(tr, "name"), Loc.pick(tw, "desc")], 16, UI.C_TEXT)
+	cv.add_child(dl)
+	cv.add_child(UI.label(("Best today: floor %d%s · clear reward +%d XP" if en else "今日最佳：第 %d 層%s · 通關獎勵 +%d XP") % [int(d["challenge_best"]), ("  ○ cleared" if en else "  ○ 已通關") if d["challenge_won"] else "", Daily.CHALLENGE_XP], 15, UI.C_DIM))
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 8)
+	crow.add_child(UI.button("Take the challenge" if en else "挑戰今日關卡", func():
+		root.queue_free()
+		Audio.sfx("stamp")
+		Game.start_daily_challenge(), 20, Color("6a2f7a")))
+	if d["challenge_won"] and not d["challenge_claimed"]:
+		crow.add_child(UI.button("Claim +%d XP" % Daily.CHALLENGE_XP if en else "領取 +%d XP" % Daily.CHALLENGE_XP, func():
+			var r0 := Game.rank()
+			d["challenge_claimed"] = true
+			Game.meta["xp"] = int(Game.meta.get("xp", 0)) + Daily.CHALLENGE_XP
+			Audio.sfx("coin")
+			_claimed_toast(Daily.CHALLENGE_XP, r0)
+			refresh.call(), 18, Color("2f6f5a")))
+	cv.add_child(crow)
+	vb.add_child(cp)
+	if Game.has_saved_run():
+		vb.add_child(UI.label("Starting the challenge replaces your saved shift." if en else "注意：開始挑戰會取代目前存檔中的值班。", 14, UI.C_WARN, HORIZONTAL_ALIGNMENT_CENTER))
+	var close := UI.button(Loc.t("close"), func(): root.queue_free(), 20)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vb.add_child(close)
+
+func _claimed_toast(xp: int, rank_before: int) -> void:
+	var en := Loc.lang == "en"
+	var r1 := Game.rank()
+	var t := "+%d XP" % xp
+	if r1 > rank_before:
+		var u: Dictionary = MetaD.UNLOCKS.get(r1, {})
+		t += ("  RANK UP! Rank %d" % r1) if en else ("  升職！職級 %d" % r1)
+		if not u.is_empty():
+			t += "\n" + (("Unlocked: %s" if en else "解鎖：%s") % Loc.pick(u, "name"))
+	Overlays.toast(overlay_parent(), t, UI.C_GOLD, Vector2(-1, -1), 2.4)

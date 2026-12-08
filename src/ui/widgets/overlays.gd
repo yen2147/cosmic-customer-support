@@ -13,6 +13,7 @@ static func _dim(parent: Node, alpha: float = 0.6) -> Control:
 	var root := Control.new()
 	UI.full_rect(root)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.z_index = 150   # above hand cards, which use z_index for fanning
 	var bg := ColorRect.new()
 	bg.color = Color(0.03, 0.02, 0.08, alpha)
 	UI.full_rect(bg)
@@ -225,7 +226,7 @@ static func toast(parent: Node, text: String, col: Color = UI.C_TEXT, at: Vector
 	if at.x < 0:
 		at = Vector2(vs.x / 2.0, vs.y * 0.42)
 	l.position = at - Vector2(l.size.x / 2.0, 20)
-	l.z_index = 50
+	l.z_index = 200
 	parent.add_child(l)
 	var tw := l.create_tween()
 	tw.tween_property(l, "position:y", l.position.y - 40, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -239,7 +240,7 @@ static func float_number(parent: Node, text: String, col: Color, at: Vector2, bi
 	l.add_theme_constant_override("outline_size", 8)
 	l.size = Vector2(160, 40)
 	l.position = at - Vector2(80, 20) + Vector2(randf_range(-18, 18), 0)
-	l.z_index = 60
+	l.z_index = 210
 	parent.add_child(l)
 	var tw := l.create_tween()
 	tw.tween_property(l, "position:y", l.position.y - 70, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

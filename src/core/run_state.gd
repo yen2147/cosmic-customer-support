@@ -143,25 +143,48 @@ func finish_battle(b, key: String) -> Dictionary:
 	if b.phase != "won":
 		return {}
 	var heal := Relics.run_effect(data["relics"], "heal_after_battle")
+	var bonus_gold := Relics.run_effect(data["relics"], "gold_after_battle")
 	data["hp"] = mini(int(data["max_hp"]), int(data["hp"]) + heal)
 	var rng = rng_for("reward:" + key)
 	var gold := rng.randi_range(12, 20)
 	var rarity_mode := "normal"
-	var relic := ""
+	var relic_choices := []
 	match n["type"]:
 		"elite":
 			s["elites"] += 1
 			gold = rng.randi_range(28, 36)
 			rarity_mode = "elite"
-			relic = random_relic(rng)
+			relic_choices = relic_choices_for(rng, 3)
 		"boss":
 			gold = 90
 			rarity_mode = "boss"
-	gold += int(b.complaint_gold)
+	gold += int(b.complaint_gold) + bonus_gold
 	data["gold"] = int(data["gold"]) + gold
-	if relic != "":
-		data["relics"].append(relic)
-	return {"gold": gold, "complaint_gold": int(b.complaint_gold), "cards": card_choices(rng, rarity_mode), "relic": relic, "healed": heal}
+	return {"gold": gold, "complaint_gold": int(b.complaint_gold), "cards": card_choices(rng, rarity_mode), "relic": "",
+		"relic_choices": relic_choices, "healed": heal}
+
+## Pick-1-of-N relic offer (elites). One always fits your specialty, if any are left.
+func relic_choices_for(rng, n: int) -> Array:
+	var out := []
+	var track: String = data.get("track", "")
+	if track != "":
+		var tp := []
+		for id in Relics.for_track(track):
+			if not id in data["relics"]:
+				tp.append(id)
+		if not tp.is_empty():
+			out.append(rng.pick(tp))
+	var guard := 0
+	while out.size() < n and guard < 40:
+		guard += 1
+		var id := random_relic(rng)
+		if id != "" and not id in out:
+			out.append(id)
+	return out
+
+func take_relic(id: String) -> void:
+	if id != "" and not id in data["relics"]:
+		data["relics"].append(id)
 
 func roll_rarity(rng, mode: String) -> String:
 	var w := {"common": 58, "uncommon": 34, "rare": 8}

@@ -29,6 +29,9 @@ func block_retain(_b) -> float:
 func device_multiplier(_b) -> int:
 	return 1
 
+func combo_shift(_b) -> int:
+	return 0
+
 func rewrite_choice_bonus() -> int:
 	return 0
 

@@ -45,6 +45,16 @@ func build() -> void:
 		rp.add_child(hb)
 		inner.add_child(rp)
 		Audio.sfx("coin")
+	if not Game.mission_news.is_empty():
+		var Daily = load("res://src/data/daily.gd")
+		var d: Dictionary = Daily.ensure(Game.meta)
+		for m in d["missions"]:
+			if m["id"] in Game.mission_news:
+				inner.add_child(UI.label(("○ Daily mission done: %s (claim on the title screen)" if Loc.lang == "en" else "○ 每日任務完成：%s（回標題畫面領取）") % Daily.label(m, Loc.lang == "en"), 18, UI.C_GOOD, HORIZONTAL_ALIGNMENT_CENTER))
+		Game.mission_news.clear()
+	var rchoices: Array = rw.get("relic_choices", [])
+	if not rchoices.is_empty():
+		inner.add_child(_relic_choice_box(rchoices))
 	inner.add_child(UI.label(Loc.t("choose_card"), 22, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var row := HFlowContainer.new()
 	row.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -61,6 +71,58 @@ func build() -> void:
 	var skip := UI.button(Loc.t("skip"), _done, 22)
 	skip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	inner.add_child(skip)
+
+## Elite reward: choose 1 of 3 office trinkets. Each one pushes a different playstyle.
+func _relic_choice_box(ids: Array) -> Control:
+	var en := Loc.lang == "en"
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.add_child(UI.label("Pick 1 item (it changes how you play!)" if en else "選 1 個辦公小物（會改變你的玩法！）", 22, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER))
+	var track: String = Game.run.data.get("track", "")
+	var btns := []
+	for id in ids:
+		var info: Dictionary = Relics.INFO[id]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(minf(560.0, Platform.logical_size().x - 40), 86)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var fits: bool = info.get("track", "") == track and track != ""
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, UI.button_box(st, Color("3a2f5a") if not fits else Color("2f4a5a")))
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UI.full_rect(hb)
+		hb.offset_left = 10
+		hb.offset_right = -10
+		hb.add_theme_constant_override("separation", 10)
+		var ic := UI.icon(info["icon"], 4.5)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hb.add_child(ic)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var nm := Loc.pick(info, "name") + (("  ★ fits your specialty" if en else "  ★ 符合你的專長") if fits else "")
+		tv.add_child(UI.label(nm, 20, UI.C_GOLD if fits else UI.C_ACCENT))
+		var d := UI.wrap_label(Loc.pick(info, "desc"), 16)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(d)
+		hb.add_child(tv)
+		b.add_child(hb)
+		var rid: String = id
+		b.pressed.connect(func():
+			Audio.sfx("coin")
+			Game.run.take_relic(rid)
+			Game.run.data["pending_rewards"]["relic_choices"] = []
+			Game.save_run()
+			for o in btns:
+				o.disabled = true
+				if o != b:
+					o.modulate.a = 0.35
+			b.modulate = Color(1.3, 1.3, 0.9)
+			Overlays.toast(overlay_parent(), ("Got: %s" if en else "獲得：%s") % Loc.pick(Relics.INFO[rid], "name"), UI.C_GOLD))
+		btns.append(b)
+		box.add_child(b)
+	return box
 
 func _pick(id: String, v) -> void:
 	if _picked:

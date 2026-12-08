@@ -27,7 +27,7 @@ func _shot(name: String) -> void:
 	print("shot ", name)
 
 func _process(delta: float) -> bool:
-	if Time.get_ticks_msec() > 40000:
+	if Time.get_ticks_msec() > 50000:
 		print("shots: timeout")
 		quit(1)
 		return true
@@ -129,6 +129,21 @@ func _process(delta: float) -> bool:
 			main.current._handbook()
 		14:
 			_shot("handbook")
+			for c in main.overlay_layer.get_children():
+				c.queue_free()
+			G.new_run(4242, "negotiate")
+			var rw := {"gold": 30, "complaint_gold": 0, "cards": G.run.card_choices(load("res://src/core/rng.gd").new(3), "elite"), "relic": "",
+				"relic_choices": G.run.relic_choices_for(load("res://src/core/rng.gd").new(3), 3), "healed": 0}
+			G.run.data["pending_rewards"] = rw
+			G.mission_news = [G.Daily.ensure(G.meta)["missions"][0]["id"]]
+			G.goto("reward", {"rewards": rw})
+		15:
+			_shot("relic_choice")
+			G.goto("title")
+		16:
+			main.current._daily_panel()
+		17:
+			_shot("daily")
 			quit()
 	step += 1
 	return false

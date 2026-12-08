@@ -67,7 +67,10 @@ func setup(deck: Array, enemy_ids: Array, seed_value: int, opts: Dictionary = {}
 		enemies.append(_make_enemy(enemy_ids[i]))
 	for rid in opts.get("relics", []):
 		relics.append(Relics.make(rid))
-	rng.shuffle(draw_pile)
+	if opts.get("no_shuffle", false):
+		draw_pile.reverse()   # scripted (training): the deck list is drawn in order
+	else:
+		rng.shuffle(draw_pile)
 
 func make_card(id: String, up: bool = false, temp: bool = false) -> Dictionary:
 	_uid += 1
@@ -121,6 +124,16 @@ func glitch_tier() -> int:
 	if glitch >= 30:
 		return 1
 	return 0
+
+## What the enemies will hit you for this turn: {total, after_block}.
+func incoming_damage() -> Dictionary:
+	var total := 0
+	for e in living_enemies():
+		var info := intent_info(e)
+		if info["held"]:
+			continue
+		total += int(info["damage"]) * maxi(1, int(info["hits"])) if int(info["damage"]) > 0 else 0
+	return {"total": total, "after_block": maxi(0, total - int(player["block"]))}
 
 func is_over() -> bool:
 	return phase == "won" or phase == "lost"
@@ -330,10 +343,17 @@ func play_card(idx: int, target_uid: int = -1) -> bool:
 		_begin_rewrite()
 	return true
 
+func chain_shift() -> int:
+	var sh := 0
+	for m in modifiers():
+		sh = maxi(sh, m.combo_shift(self))
+	return sh
+
 func _chain_reward(n: int) -> void:
-	var reward: String = CHAIN_REWARDS.get(n, "")
+	var reward: String = CHAIN_REWARDS.get(n + chain_shift(), "")
 	if n >= 2:
 		_emit({"t": "chain", "n": n, "reward": reward})
+		stats["max_chain"] = maxi(int(stats.get("max_chain", 0)), n)
 	match reward:
 		"draw":
 			draw_cards(1)
@@ -393,6 +413,7 @@ func _resolve(effects: Array, def: Dictionary, target) -> void:
 							_emit({"t": "execute", "uid": t["uid"]})
 						if not def.get("raw", false):
 							turn_stats["max_hit"] = maxi(int(turn_stats.get("max_hit", 0)), dmg)
+							stats["max_hit"] = maxi(int(stats.get("max_hit", 0)), dmg)
 						deal_damage(t, dmg, "card")
 					if is_over():
 						return

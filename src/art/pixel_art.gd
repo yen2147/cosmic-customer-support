@@ -438,6 +438,16 @@ const ICONS := {
 	"i_form": ["............", "..vvvvvvvv..", "..vrrvvvvv..", "..vvvvvvvv..", "..vbbbbbvv..", "..vvvvvvvv..", "..vbbbbvvv..", "..vvvvvvrv..", "..vvvvvvvv..", "............", "............", "............"],
 	"i_manual": ["............", "..pppppppp..", "..pPPPPPPpw.", "..pPyyyyPpw.", "..pPPPPPPpw.", "..pPPPPPPpw.", "..pPPPPPPpw.", "..pppppppp..", "............", "............", "............", "............"],
 	"i_plane": ["............", "..........w.", "........wwg.", "......wwwg..", "....wwwwg...", "..wwwwwg....", "....wgwg....", ".....wg.....", "......g.....", "............", "............", "............"],
+	"i_folder": ["............", "..YYYY......", ".YyyyyYYYYY.", ".Yyyyyyyyyy.", ".Yyyyyyrryy.", ".Yrrrrrrrry.", ".Yyyyyyrryy.", ".Yyyyyyyyyy.", ".YYYYYYYYYY.", "............", "............", "............"],
+	"i_mousepad": ["............", "............", "..bbbbbbbb..", ".bllllllllb.", ".bllggglllb.", ".bllgwglllb.", ".bllgggllb..", ".bllllllllb.", "..bbbbbbbb..", "............", "............", "............"],
+	"i_cactus": ["............", ".....n......", ".n..nNn.....", ".nn.nNn..n..", ".Nn.nNn.nn..", ".NnnnNnnnN..", "....nNn.....", ".....N......", "...UUUUU....", "...uuuuu....", "....uuu.....", "............"],
+	"i_chip": ["............", "..g.g.g.g...", ".DDDDDDDDD..", ".DmmmmmmmD.g", "gDmcccccmD..", ".DmcmmmcmD.g", "gDmcccccmD..", ".DmmmmmmmD..", ".DDDDDDDDD..", "..g.g.g.g...", "............", "............"],
+	"i_log": ["............", "..vvvvvvv...", ".vVVVVVVVv..", ".vrrvrrrrv..", ".vVVVVVVVv..", ".vrrrvrrrv..", ".vVVVVVVVv..", ".vrrrrvrrv..", ".vVVVVVVVv..", "..vvvvvvv...", "............", "............"],
+	"i_cord": ["............", "........yy..", "....dddyy...", "...d...yy...", "..d.........", ".d....GGG...", ".d...GGGGG..", "..ddGGGGG...", "......GGG...", "............", "............", "............"],
+	"i_plug": ["............", "...g..g.....", "...g..g.....", "..wwwwww....", "..wnnnnw....", "..wnwwnw....", "..wnnnnw....", "..wwwwww....", "....dd......", "....dd......", "............", "............"],
+	"i_cat": ["............", "..w....w....", "..ww..ww....", "..wwwwww....", "..wewwew....", "..wwqqww....", ".ywwwwwwy...", ".yrwwwwry...", "..wwwwww....", "..ww..ww....", "............", "............"],
+	"i_badge": ["............", "...rrrrr....", "..ryyyyyr...", ".ryyrryyyr..", ".ryyyrryyr..", ".ryyrryyyr..", "..ryyyyyr...", "...rrrrr....", "...b...b....", "..bb...bb...", "............", "............"],
+	"i_drink": ["............", "....cc......", "...wwww.....", "...wccw.....", "...wnnw.....", "...wnnw.....", "...wnyw.....", "...wnnw.....", "...wnnw.....", "...wwww.....", "............", "............"],
 	"i_stapler": ["............", "............", "..yyyyyyyyy.", ".yYYYYYYYYy.", ".yyyyyyyyyy.", "...w........", "..yyyyyyyy..", ".yYYYYYYYYy.", ".yyyyyyyyyy.", "............", "............", "............"],
 }
 

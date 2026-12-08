@@ -16,6 +16,9 @@ var sprite_id := ""
 var sprite_scale := 4.0
 var disp_hp := 0
 var disp_block := 0
+var incoming := 0          # player only: damage that will land this turn after block (preview)
+var incoming_total := 0
+var _incoming_label: Label
 var targetable := false
 var targeted := false
 
@@ -118,8 +121,13 @@ func _build() -> void:
 	_block_badge.get_theme_stylebox("panel").content_margin_right = 6
 	_block_badge.get_theme_stylebox("panel").content_margin_top = 0
 	_block_badge.get_theme_stylebox("panel").content_margin_bottom = 2
-	_block_label = UI.label("0", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	_block_badge.add_child(_block_label)
+	var bb := HBoxContainer.new()
+	bb.add_theme_constant_override("separation", 2)
+	bb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bb.add_child(UI.icon("i_defend", 2.0))
+	_block_label = UI.label("0", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	bb.add_child(_block_label)
+	_block_badge.add_child(bb)
 	_block_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_row.add_child(_block_badge)
 	_hp_bar = Control.new()
@@ -153,6 +161,11 @@ func _draw_hp() -> void:
 		col = Color("c4a35a")
 	_hp_bar.draw_rect(Rect2(inner.position, Vector2(inner.size.x * frac, inner.size.y)), col)
 	_hp_bar.draw_rect(Rect2(inner.position, Vector2(inner.size.x * frac, 3)), col.lightened(0.3))
+	if is_player and incoming > 0:
+		# Flashing chunk = HP you will lose if you end the turn now.
+		var ifrac := clampf(float(incoming) / maxf(1.0, float(data["max_hp"])), 0.0, frac)
+		var a := 0.45 + 0.4 * absf(sin(_idle_t * 5.0))
+		_hp_bar.draw_rect(Rect2(inner.position + Vector2(inner.size.x * (frac - ifrac), 0), Vector2(inner.size.x * ifrac, inner.size.y)), Color(1, 1, 1, a))
 	if pw > 0:
 		var pfrac := clampf(float(pw) / maxf(1.0, float(data["max_hp"])), 0.0, frac)
 		_hp_bar.draw_rect(Rect2(inner.position + Vector2(inner.size.x * (frac - pfrac), 0), Vector2(inner.size.x * pfrac, inner.size.y)), Color("f4e3a1", 0.6))
@@ -167,6 +180,15 @@ func refresh() -> void:
 	_hp_label.text = "%d/%d" % [maxi(disp_hp, 0), int(data["max_hp"])]
 	_block_badge.visible = disp_block > 0
 	_block_label.text = str(disp_block)
+	if _incoming_label != null:
+		if incoming_total > 0:
+			var en := Loc.lang == "en"
+			if incoming_total > incoming:
+				_incoming_label.text = ("Incoming %d → Block saves %d → lose %d" % [incoming_total, incoming_total - incoming, incoming]) if en else ("將受到 %d → 格擋擋 %d → 扣 %d" % [incoming_total, incoming_total - incoming, incoming])
+			else:
+				_incoming_label.text = ("Incoming: lose %d HP" % incoming) if en else ("下回合將扣 %d 血" % incoming)
+		else:
+			_incoming_label.text = ""
 	_hp_bar.queue_redraw()
 	for c in _status_row.get_children():
 		c.queue_free()
@@ -288,6 +310,8 @@ func _process(delta: float) -> void:
 	_idle_t += delta
 	if _sprite != null and (is_player or data.get("alive", false)):
 		_sprite.scale = Vector2(1.0, 1.0 + sin(_idle_t * 2.4 + float(data.get("uid", 0))) * 0.025)
+	if is_player and incoming > 0 and _hp_bar != null:
+		_hp_bar.queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:

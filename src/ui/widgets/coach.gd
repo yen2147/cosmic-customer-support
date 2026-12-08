@@ -17,7 +17,7 @@ var _arrow_dir := 1.0
 func _ready() -> void:
 	UI.full_rect(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	z_index = 50
+	z_index = 120
 
 ## target: global point to point at. button: "" = wait for the player to act.
 func show_step(text: String, target: Vector2, button: String, step_no: int, steps: int, below: bool) -> void:

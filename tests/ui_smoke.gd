@@ -129,8 +129,24 @@ func _process(delta: float) -> bool:
 			main.current._start()
 		19:
 			print("screen: ", main.current_name, " track=", G.run.data["track"])
-			G.goto("title")
+			G.start_training()
 		20:
+			print("screen: ", main.current_name, " training=", G.training)
+			main.current._show_help()
+		21:
+			G.finish_training(false)
+		22:
+			print("screen: ", main.current_name, " training_done=", G.training_done())
+			G.goto("title")
+		23:
+			main.current._daily_panel()
+		24:
+			print("screen: ", main.current_name, " daily ok")
+			G.start_daily_challenge()
+		25:
+			print("screen: ", main.current_name, " twist=", G.run.data.get("twist", ""))
+			G.goto("title")
+		26:
 			print("screen: ", main.current_name)
 			print("UI SMOKE DONE")
 			quit(0)

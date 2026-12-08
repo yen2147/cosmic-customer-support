@@ -64,10 +64,11 @@
 | `spam_mail` | 垃圾郵件 | Spam Mail | junk | 1 | 歸檔。<br>沒有任何效果。 | [1] 歸檔。<br>沒有任何效果。 |
 | `shredded_doc` | 碎紙片 | Shredded Memo | junk | 0 | 無法打出。<br>回合結束時若在手中則歸檔。 | [0] 無法打出。<br>回合結束時若在手中則歸檔。 |
 
-## 敵人 Enemies（8 種）
+## 敵人 Enemies（9 種）
 
 | ID | 名稱 | 案件 | HP | 行動 | 案件訴求（條件 → 滿足方式） |
 |---|---|---|---|---|---|
+| `trainee` | 受訓用假客戶<br>Training Customer | #0000 | 20–20 | 練習客訴（attack）、再練一次（attack） | 「」<br>→  |
 | `late_notice` | 遲到通知<br>Late Notice | #0117 | 22–26 | 溫馨提醒（attack）、已逾期（debuff）、蓋上遲到章（attack） | 「這封信寄出時你還沒出生！請「準時」簽收！」<br>→ 一回合內用光所有能量 |
 | `monday_clone` | 星期一分身<br>Monday Clone | #0001-B | 14–18 | 唉聲嘆氣（attack）、又是星期一（buff） | 「能不能讓今天快點過去……」<br>→ 單次造成 10 點以上傷害 |
 | `intern` | 倒退實習生<br>Regressing Intern | #0233 | 26–30 | 鬧脾氣（attack）、哭鬧（debuff）、午睡（defend） | 「我需要有大人……不對，有「設備」監督我！」<br>→ 打出一張辦公裝置卡 |
@@ -84,7 +85,7 @@
 - **elite**：courier
 - **boss**：eternal_monday
 
-## 遺物 Relics（10 件）
+## 遺物 Relics（20 件）
 
 | ID | 名稱 | English | 稀有度 | 效果 |
 |---|---|---|---|---|
@@ -97,6 +98,16 @@
 | `overtime_form` | 加班申請單 | Overtime Form | uncommon | 回合結束時，每剩餘 1 能量獲得 4 格擋。 |
 | `rewrite_manual` | 現實改寫手冊 | Rewrite Manual | rare | 現實重寫時多 1 個選項，並回復 6 生命。 |
 | `paper_plane` | 紙飛機 | Paper Plane | common | 每當牌庫洗牌，對所有敵人造成 5 傷害。 |
+| `speed_folder` | 加速檔案夾 | Speed Folder | uncommon | 攻擊傷害 +本回合已打出的卡牌張數。連打越多下越痛！ |
+| `mouse_pad` | 防護滑鼠墊 | Guard Mousepad | uncommon | 回合開始時，格擋只會減半，不會歸零。 |
+| `cactus` | 辦公室仙人掌 | Office Cactus | common | 每次獲得格擋，對隨機敵人造成 3 傷害。 |
+| `overclock_chip` | 超頻晶片 | Overclock Chip | rare | 崩壞達【扭曲】（60）以上時，你的卡牌傷害 ×1.5。 |
+| `error_log` | 錯誤日誌 | Error Log | common | 每回合開始時崩壞 +8。 |
+| `extension_cord` | 延長線 | Extension Cord | rare | 所有裝置效果觸發 2 次。 |
+| `smart_plug` | 智慧插座 | Smart Plug | common | 每打出一張辦公裝置卡：抽 1 張並獲得 4 格擋。 |
+| `lucky_cat` | 招財貓 | Lucky Cat | common | 每場戰鬥勝利後多得 12 薪資。 |
+| `combo_badge` | 連段徽章 | Combo Badge | rare | 「連續處理」提早 1 張觸發（第 2／4／6 張就有獎勵）。 |
+| `energy_drink` | 提神飲料 | Energy Drink | rare | 每回合 +1 能量；但每回合開始失去 2 生命。 |
 | `golden_stapler` | 黃金釘書機 | Golden Stapler | rare | 每回合打出第 3 張卡時，獲得 1 能量。 |
 
 ## 現實重寫規則 Rewrite Rules（12 條）

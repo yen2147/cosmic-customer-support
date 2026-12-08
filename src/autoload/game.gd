@@ -5,9 +5,10 @@ const RunState = preload("res://src/core/run_state.gd")
 const Save = preload("res://src/core/save_system.gd")
 const Loc = preload("res://src/data/loc.gd")
 const Meta = preload("res://src/data/meta.gd")
+const Daily = preload("res://src/data/daily.gd")
 
 const META_VERSION := 1
-const VERSION := "0.3.0"
+const VERSION := "0.4.0"
 
 var run = null
 var meta: Dictionary = {}
@@ -74,13 +75,27 @@ var last_track := ""
 func rank() -> int:
 	return Meta.rank_for(int(meta.get("xp", 0)))
 
-func new_run(seed_value: int = -1, track: String = "", overtime: bool = false) -> void:
+var mission_news: Array = []   # mission ids completed since the last reward screen
+
+func new_run(seed_value: int = -1, track: String = "", overtime: bool = false, challenge := {}) -> void:
 	if seed_value < 0:
 		seed_value = absi(int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) % 1000000000
 	run = RunState.new()
-	if track != "":
+	if track != "" and challenge.is_empty():
 		last_track = track
 	run.new_run(seed_value, {"track": track, "rank": rank(), "overtime": overtime})
+	if not challenge.is_empty():
+		var tw: Dictionary = Daily.TWISTS[challenge["twist"]]
+		run.data["challenge"] = challenge["date"]
+		run.data["twist"] = challenge["twist"]
+		if tw.has("relic"):
+			run.take_relic(tw["relic"])
+		run.data["gold"] = int(run.data["gold"]) + int(tw.get("gold", 0))
+
+func start_daily_challenge() -> void:
+	var c := Daily.challenge()
+	new_run(int(c["seed"]), c["track"], false, c)
+	resume_run()
 	meta["runs"] = int(meta["runs"]) + 1
 	save_meta()
 	save_run()
@@ -101,6 +116,12 @@ func end_run(victory: bool) -> void:
 	meta["best_floor"] = maxi(int(meta["best_floor"]), int(run.data["floor"]))
 	if victory:
 		meta["wins"] = int(meta["wins"]) + 1
+	if run.data.has("challenge"):
+		var d := Daily.ensure(meta)
+		if run.data["challenge"] == d["date"]:
+			d["challenge_best"] = maxi(int(d["challenge_best"]), int(run.data["floor"]))
+			if victory:
+				d["challenge_won"] = true
 	var rows := Meta.run_xp(run.data)
 	var before := int(meta.get("xp", 0))
 	meta["xp"] = before + Meta.total(rows)
@@ -150,6 +171,36 @@ func enter_node(key: String) -> void:
 		"event", "special":
 			goto("event", {"key": key, "type": n["type"]})
 
+## 新人訓練: a scripted 2-turn battle that teaches attack, block, end turn and glitch by doing.
+var training := false
+const TRAINING_DECK := ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm",
+	"system_error", "coffee_splash", "coffee_splash", "coffee_splash", "please_calm"]
+
+func training_done() -> bool:
+	return bool(meta.get("training_done", false))
+
+func start_training() -> void:
+	var Battle = load("res://src/core/battle.gd")
+	var deck := []
+	for id in TRAINING_DECK:
+		deck.append({"id": id, "up": false})
+	battle = Battle.new()
+	battle.setup(deck, ["trainee"], 1, {"hp": 60, "max_hp": 60, "relics": [], "no_shuffle": true})
+	battle.start()
+	battle_key = "training"
+	training = true
+	goto("battle", {"training": true})
+
+func finish_training(completed: bool) -> void:
+	training = false
+	battle = null
+	meta["training_done"] = true
+	meta["tutorial_done"] = true
+	if completed:
+		meta["xp"] = int(meta.get("xp", 0)) + 20
+	save_meta()
+	goto("draft", {"after_training": completed})
+
 func start_battle(key: String) -> void:
 	battle_key = key
 	battle = run.make_battle(key)
@@ -157,8 +208,14 @@ func start_battle(key: String) -> void:
 	goto("battle")
 
 func finish_battle() -> void:
+	var elite_before := int(run.data["stats"]["elites"])
 	var rewards: Dictionary = run.finish_battle(battle, battle_key)
 	var won: bool = battle.phase == "won"
+	var bs: Dictionary = battle.stats
+	mission_news += Daily.add_progress(meta, {"battles": 1 if won else 0, "complaints": int(bs["complaints"]), "rewrites": int(bs["rewrites"]),
+		"max_chain": int(bs.get("max_chain", 0)), "max_hit": int(bs.get("max_hit", 0)), "damage": int(bs["damage_dealt"]),
+		"elites": int(run.data["stats"]["elites"]) - elite_before, "floor": int(run.data["floor"])})
+	save_meta()
 	var was_boss: bool = run.is_boss_node(battle_key)
 	battle = null
 	if not won:

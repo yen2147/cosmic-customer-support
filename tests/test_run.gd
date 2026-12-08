@@ -9,8 +9,9 @@ const Events = preload("res://src/data/events.gd")
 const Rng = preload("res://src/core/rng.gd")
 const Meta = preload("res://src/data/meta.gd")
 const Battle = preload("res://src/core/battle.gd")
+const Relics = preload("res://src/data/relics.gd")
 
-const SUITES := ["test_map_gen", "test_map_determinism", "test_save_roundtrip", "test_events_apply", "test_meta", "test_tracks", "test_chain", "test_full_runs", "test_archetype_balance"]
+const SUITES := ["test_map_gen", "test_map_determinism", "test_save_roundtrip", "test_events_apply", "test_meta", "test_tracks", "test_chain", "test_daily", "test_relic_choices", "test_training_deck", "test_full_runs", "test_archetype_balance"]
 
 var runner
 
@@ -114,6 +115,8 @@ func sim_run(seed_value: int, pref: String, opts := {}) -> Dictionary:
 				var rewards: Dictionary = r.finish_battle(b, key)
 				if b.phase != "won":
 					return {"won": false, "floor": floors, "deck": r.data["deck"].size()}
+				if not rewards.get("relic_choices", []).is_empty():
+					r.take_relic(rewards["relic_choices"][0])
 				var picks: Array = rewards["cards"]
 				var chosen := ""
 				# Like a person: lean into the specialty, but stop at ~6 cards of it and take other good cards.
@@ -239,6 +242,67 @@ func test_chain() -> void:
 			break
 	check(chain_n.has(2), "chain event from 2nd card")
 	check(b.is_over() or b.hand.size() == hand_before - 3 + 1, "3rd card draws 1 (%d -> %d)" % [hand_before, b.hand.size()])
+
+func test_daily() -> void:
+	var Daily = load("res://src/data/daily.gd")
+	var a: Array = Daily.missions_for("2026-12-08")
+	check(a.size() == 3 and a == Daily.missions_for("2026-12-08"), "missions deterministic per date")
+	check(a[0] != a[1] and a[1] != a[2] and a[0] != a[2], "missions distinct")
+	var meta := {"xp": 0}
+	var d: Dictionary = Daily.ensure(meta, "2026-12-08")
+	check(d["missions"].size() == 3, "daily ensure creates missions")
+	var big := {"battles": 99, "complaints": 99, "rewrites": 99, "max_chain": 99, "max_hit": 99, "elites": 99, "damage": 9999, "floor": 99}
+	var newly: Array = Daily.add_progress(meta, big) if Daily.today() == "2026-12-08" else []
+	# progress for another date's dict: use ensure with today's date instead
+	meta = {"xp": 0}
+	Daily.ensure(meta)
+	newly = Daily.add_progress(meta, big)
+	check(newly.size() == 3, "all missions complete with huge stats")
+	var xp: int = Daily.claim(meta, 0)
+	check(xp > 0 and int(meta["xp"]) == xp, "claim gives xp")
+	check(Daily.claim(meta, 0) == 0, "cannot claim twice")
+	var m2 := {"xp": 0}
+	Daily.ensure(m2)
+	Daily.add_progress(m2, {"max_hit": 5})
+	Daily.add_progress(m2, {"max_hit": 3})
+	for m in m2["daily"]["missions"]:
+		if m["id"] == "big_hit":
+			check(int(m["prog"]) == 5, "max missions keep best")
+	var c: Dictionary = Daily.challenge("2026-12-08")
+	check(c == Daily.challenge("2026-12-08") and Meta.TRACKS.has(c["track"]) and Daily.TWISTS.has(c["twist"]), "challenge deterministic")
+	for tw in Daily.TWISTS.values():
+		if tw.has("relic"):
+			check(Relics.INFO.has(tw["relic"]), "twist relic exists")
+
+func test_relic_choices() -> void:
+	for id in Relics.INFO.keys():
+		check(load("res://src/art/pixel_art.gd").ICONS.has(Relics.INFO[id]["icon"]), "relic icon exists " + id)
+	for track in Meta.TRACKS.keys():
+		var r = RunState.new()
+		r.new_run(4000, {"track": track, "rank": 9})
+		for i in 10:
+			var ch: Array = r.relic_choices_for(Rng.new(i), 3)
+			check(ch.size() == 3, "3 relic choices")
+			check(Relics.INFO[ch[0]].get("track", "") == track, "first relic choice fits specialty " + track)
+			for id in ch:
+				check(not id in r.data["relics"], "relic choice not owned")
+			check(ch[0] != ch[1] and ch[1] != ch[2] and ch[0] != ch[2], "relic choices distinct")
+
+func test_training_deck() -> void:
+	var b = Battle.new()
+	var deck := []
+	for id in ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm", "system_error", "coffee_splash", "coffee_splash", "coffee_splash", "please_calm"]:
+		deck.append({"id": id, "up": false})
+	b.setup(deck, ["trainee"], 1, {"hp": 60, "max_hp": 60, "relics": [], "no_shuffle": true})
+	b.start()
+	var ids := []
+	for c in b.hand:
+		ids.append(c["id"])
+	check(ids == ["coffee_splash", "please_calm", "coffee_splash", "coffee_splash", "please_calm"], "training hand drawn in order")
+	check(b.incoming_damage()["total"] == 6, "training enemy hits 6")
+	var calm := ids.find("please_calm")
+	b.play_card(calm, -1)
+	check(b.incoming_damage()["after_block"] == 1, "block preview 6-5=1")
 
 func test_full_runs() -> void:
 	var wins := 0

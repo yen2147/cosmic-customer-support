@@ -12,11 +12,12 @@ var rewrites := 0
 var max_rewrites := 3
 var _t := 0.0
 var _pulse := 0.0
+var show_hint := true   # plain-language line under the bar (off in tight landscape layout)
 
 const BAND_COLORS := [Color("3fb6a8"), Color("e8c03a"), Color("e8653a"), Color("ff3fd8")]
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(0, 54)
+	custom_minimum_size = Vector2(0, 72 if show_hint else 54)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func set_value(v: int, instant: bool = false) -> void:
@@ -82,7 +83,26 @@ func _draw() -> void:
 	for i in [1, 2, 3]:
 		var x: float = bar.position.x + bar.size.x * bounds[i] / 100.0
 		draw_rect(Rect2(x - 1, bar.position.y - 3, 2, bar.size.y + 6), UI.C_EDGE)
-	# rewrite marker
+	# plain-language hint: what the next threshold does
+	if not show_hint:
+		_draw_marker(bar)
+		return
+	var nxt := ""
+	var en := Loc.lang == "en"
+	if target < 30:
+		nxt = "Purple cards raise it · at 30: ★ cards get stronger" if en else "紫色卡會讓它上升 · 到 30：★ 卡變強"
+	elif target < 60:
+		nxt = "★ cards boosted · at 60: draw +1 (enemies +1 dmg)" if en else "★ 卡加成中 · 到 60：每回合多抽 1（敵人攻擊 +1）"
+	elif target < 90:
+		nxt = "Draw +1 · at 90: Exploit costs -1, 100 = REWRITE" if en else "多抽 1 中 · 到 90：紫卡費用 -1，滿 100 改寫規則"
+	elif rewrites < max_rewrites:
+		nxt = "Hit 100 to rewrite a law of physics! (−3 HP/turn)" if en else "滿 100 就能改寫宇宙規則！（每回合 -3 血）"
+	else:
+		nxt = "Rewrite limit reached this battle" if en else "本場改寫次數已用完"
+	draw_string(f, Vector2(10, 66), nxt, HORIZONTAL_ALIGNMENT_LEFT, w - 20, 14, UI.C_DIM)
+	_draw_marker(bar)
+
+func _draw_marker(bar: Rect2) -> void:
 	var star_x := bar.position.x + bar.size.x - 2
 	draw_rect(Rect2(star_x - 3, bar.position.y - 5, 6, bar.size.y + 10), UI.C_GLITCH if rewrites < max_rewrites else UI.C_DIM)
 
