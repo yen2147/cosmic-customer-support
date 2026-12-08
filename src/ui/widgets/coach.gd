@@ -84,6 +84,14 @@ func show_step(text: String, target: Vector2, button: String, step_no: int, step
 	_box.modulate.a = 0.0
 	create_tween().tween_property(_box, "modulate:a", 1.0, 0.18)
 
+## Re-point the arrow without rebuilding the tip box (for moving targets).
+func move_target(target: Vector2, below: bool) -> void:
+	if _arrow == null or not is_instance_valid(_arrow):
+		return
+	_arrow.text = "▲" if below else "▼"
+	_arrow_dir = -1.0 if below else 1.0
+	_arrow_base = target + Vector2(-30, 6 if below else -56)
+
 func _process(delta: float) -> void:
 	_t += delta
 	if _arrow != null and is_instance_valid(_arrow):

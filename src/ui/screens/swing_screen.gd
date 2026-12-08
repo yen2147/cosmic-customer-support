@@ -856,9 +856,12 @@ func _tr_next() -> void:
 ## Re-point the coach as things move (camera, walking giant).
 func _tr_tick(delta: float) -> void:
 	_tr_wait += delta
-	if _coach != null and is_instance_valid(_coach) and _tr in [1, 3, 4, 5] and _tr_wait > 0.6:
+	if _coach != null and is_instance_valid(_coach) and _tr in [1, 3, 4, 5] and _tr_wait > 0.1:
 		_tr_wait = 0.0
-		_tr_show()
+		var tg := _tr_target(_tr)
+		_coach.move_target(tg[0], tg[1])
+		if _tr == 1:
+			arena.highlight_world = _tr_anchor_hint()
 	if _tr == 5:
 		var g = sh.find(_tr_g)
 		if g != null and float(g["tele"]) <= 0.0 and absf(sh.pos.x - float(g["x"])) < float(g["h"]) * 0.9:
