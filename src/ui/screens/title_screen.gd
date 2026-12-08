@@ -64,7 +64,7 @@ func build() -> void:
 	pitch.add_child(pv)
 	var en := Loc.lang == "en"
 	var lines := [
-		["stamp", "Serve absurd cosmic customers fast. Chain them for huge COMBOS." if en else "飛快服務荒謬的宇宙客戶，連續處理衝高「連段」"],
+		["stamp", "Serve absurd cosmic customers fast. Chain them for huge COMBOS." if en else "飛快服務宇宙客戶，衝高連段倍率"],
 		["i_glitch", "Break reality to 100 and rewrite a law of the universe." if en else "把現實搞壞到 100，就能改寫一條宇宙規則"],
 		["n_boss", "Climb the floors and beat the boss: the Eternal Monday." if en else "一路往上，打倒魔王「永恆星期一」"],
 	]
