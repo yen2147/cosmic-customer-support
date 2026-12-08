@@ -1,0 +1,10 @@
+# Godot
+.godot/
+*.translation
+# Exports (the Web build is published to the gh-pages branch by tools/deploy_web.sh)
+build/
+# OS / editor
+.DS_Store
+*.keystore
+*.jks
+export_credentials.cfg

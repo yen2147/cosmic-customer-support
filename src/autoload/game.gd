@@ -1,0 +1,167 @@
+extends Node
+## Game: owns run/meta/settings, screen navigation, and saving. Thin layer over pure core logic.
+
+const RunState = preload("res://src/core/run_state.gd")
+const Save = preload("res://src/core/save_system.gd")
+const Loc = preload("res://src/data/loc.gd")
+
+const META_VERSION := 1
+const VERSION := "0.1.0"
+
+var run = null
+var meta: Dictionary = {}
+var settings: Dictionary = {}
+var main: Node = null
+var battle = null
+var battle_key := ""
+var pending_rewards: Dictionary = {}
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	settings = {"master": 0.8, "music": 0.55, "sfx": 0.8, "mute": false, "lang": _default_lang(), "ui_scale": 1.0, "fullscreen": false, "fast": false}
+	var s := Save.read_json(Save.SETTINGS_PATH)
+	for k in s.keys():
+		settings[k] = s[k]
+	meta = {"version": META_VERSION, "flags": {}, "clues": 0, "runs": 0, "wins": 0, "best_floor": 0, "intro_seen": false}
+	var m := Save.read_json(Save.META_PATH)
+	if int(m.get("version", 0)) == META_VERSION:
+		for k in m.keys():
+			meta[k] = m[k]
+	meta["clues"] = int(meta["clues"])
+	apply_settings()
+
+func _default_lang() -> String:
+	var l := OS.get_locale_language()
+	return "zh" if l == "zh" else "en"
+
+func apply_settings() -> void:
+	Loc.lang = settings["lang"]
+	Audio.apply_settings(settings)
+	if absf(float(settings["ui_scale"]) - Platform.ui_scale) > 0.01:
+		Platform.set_ui_scale(float(settings["ui_scale"]))
+	if Platform.is_desktop and not Platform.is_web:
+		var want: bool = settings.get("fullscreen", false)
+		if want != Platform.is_fullscreen():
+			Platform.toggle_fullscreen()
+
+func save_settings() -> void:
+	Save.write_json(Save.SETTINGS_PATH, settings)
+
+func save_meta() -> void:
+	Save.write_json(Save.META_PATH, meta)
+
+func save_run() -> void:
+	if run != null and not run.data.get("finished", false):
+		Save.write_json(Save.RUN_PATH, run.data)
+
+func has_saved_run() -> bool:
+	var d := Save.read_json(Save.RUN_PATH)
+	return not d.is_empty() and int(d.get("version", 0)) == RunState.VERSION and not d.get("finished", false)
+
+func new_run(seed_value: int = -1) -> void:
+	if seed_value < 0:
+		seed_value = absi(int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) % 1000000000
+	run = RunState.new()
+	run.new_run(seed_value)
+	meta["runs"] = int(meta["runs"]) + 1
+	save_meta()
+	save_run()
+
+func continue_run() -> bool:
+	var d := Save.read_json(Save.RUN_PATH)
+	run = RunState.new()
+	if not run.load_data(d):
+		run = null
+		return false
+	return true
+
+func end_run(victory: bool) -> void:
+	if run == null:
+		return
+	run.data["finished"] = true
+	run.data["victory"] = victory
+	meta["best_floor"] = maxi(int(meta["best_floor"]), int(run.data["floor"]))
+	if victory:
+		meta["wins"] = int(meta["wins"]) + 1
+	save_meta()
+	Save.delete(Save.RUN_PATH)
+
+func abandon_run() -> void:
+	if run != null:
+		end_run(false)
+	run = null
+	battle = null
+
+func goto(screen: String, params: Dictionary = {}) -> void:
+	if main != null:
+		main.show_screen(screen, params)
+
+## Resume the run at the right screen (map, or the node in progress).
+func resume_run() -> void:
+	if run == null:
+		goto("title")
+		return
+	if not run.data.get("intro_seen", false):
+		run.data["intro_seen"] = true
+		save_run()
+		goto("map", {"story": "intro"})
+		return
+	if not run.data.get("pending_rewards", {}).is_empty():
+		goto("reward", {"rewards": run.data["pending_rewards"], "boss": run.is_boss_node(run.data["pos"])})
+		return
+	if run.data.get("in_node", "") != "":
+		enter_node(run.data["in_node"])
+		return
+	goto("map")
+
+func enter_node(key: String) -> void:
+	var n: Dictionary = run.enter_node(key)
+	run.data["in_node"] = key
+	save_run()
+	match n["type"]:
+		"battle", "elite", "boss":
+			start_battle(key)
+		"shop":
+			goto("shop", {"key": key})
+		"rest":
+			goto("rest", {"key": key})
+		"event", "special":
+			goto("event", {"key": key, "type": n["type"]})
+
+func start_battle(key: String) -> void:
+	battle_key = key
+	battle = run.make_battle(key)
+	battle.start()
+	goto("battle")
+
+func finish_battle() -> void:
+	var rewards: Dictionary = run.finish_battle(battle, battle_key)
+	var won: bool = battle.phase == "won"
+	var was_boss: bool = run.is_boss_node(battle_key)
+	battle = null
+	if not won:
+		end_run(false)
+		goto("result", {"victory": false})
+		return
+	run.data["in_node"] = ""
+	run.data["pending_rewards"] = rewards
+	save_run()
+	pending_rewards = rewards
+	goto("reward", {"rewards": rewards, "boss": was_boss})
+
+func node_done() -> void:
+	run.data["in_node"] = ""
+	run.data.erase("event_result")
+	run.data["pending_rewards"] = {}
+	save_run()
+	goto("map")
+
+func win_run() -> void:
+	end_run(true)
+	goto("result", {"victory": true})
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			save_run()
+			save_meta()

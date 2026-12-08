@@ -1,0 +1,948 @@
+extends "res://src/ui/screens/screen_base.gd"
+## Battle screen. Portrait = phone layout (one-hand, big hit areas); landscape = desktop layout.
+## Input: tap card to select, tap again / tap enemy to play, or drag. Keyboard: 1-0, Tab, Enter, E, Esc.
+
+const CardView = preload("res://src/ui/widgets/card_view.gd")
+const CombatantView = preload("res://src/ui/widgets/combatant_view.gd")
+const GlitchMeter = preload("res://src/ui/widgets/glitch_meter.gd")
+const Rewrites = preload("res://src/core/rewrites.gd")
+const Cards = preload("res://src/data/cards.gd")
+const Story = preload("res://src/data/story.gd")
+const Enemies = preload("res://src/data/enemies.gd")
+
+var b = null
+var busy := false
+var selected_idx := -1
+var target_uid := -1
+var enemy_views := {}
+var player_view = null
+var card_views: Array = []
+var hand_area: Control
+var glitch_meter = null
+var energy_label: Label
+var draw_btn: Button
+var discard_btn: Button
+var end_btn: Button
+var info_label: Label
+var rules_row: HFlowContainer
+var devices_row: HBoxContainer
+var _gen := 0
+var _known_uids := {}
+var _card_size := Vector2(132, 190)
+var _ended := false
+
+func build() -> void:
+	_gen += 1
+	busy = false
+	selected_idx = -1
+	b = Game.battle
+	if b == null:
+		Game.goto("map")
+		return
+	var is_boss: bool = Game.run.is_boss_node(Game.battle_key)
+	Audio.music("boss" if is_boss else "battle")
+	enemy_views.clear()
+	card_views.clear()
+	_known_uids.clear()
+	if Platform.landscape:
+		_build_landscape()
+	else:
+		_build_portrait()
+	_sync_all(false)
+	if b.phase == "rewrite":
+		_show_rewrite.call_deferred()
+	elif b.is_over():
+		_post_action_checks.call_deferred()
+	if is_boss and not Game.run.data.get("boss_intro_seen", false):
+		Game.run.data["boss_intro_seen"] = true
+		Overlays.dialogue(overlay_parent(), Story.SCENES["boss_pre"], func(): pass)
+
+# ------------------------------------------------------------------ layout
+
+func _build_portrait() -> void:
+	_card_size = Vector2(134, 192)
+	var vb := content_root(6)
+	vb.add_child(top_bar(int(b.player["hp"])))
+	glitch_meter = GlitchMeter.new()
+	glitch_meter.tapped.connect(_explain_glitch)
+	vb.add_child(glitch_meter)
+	rules_row = HFlowContainer.new()
+	rules_row.custom_minimum_size = Vector2(0, 30)
+	vb.add_child(rules_row)
+	var enemy_area := HBoxContainer.new()
+	enemy_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	enemy_area.alignment = BoxContainer.ALIGNMENT_CENTER
+	enemy_area.add_theme_constant_override("separation", 6)
+	vb.add_child(enemy_area)
+	_add_enemies(enemy_area, 4.0)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 10)
+	player_view = CombatantView.new()
+	player_view.setup(b.player, b, "player", 3.0)
+	player_view.custom_minimum_size = Vector2(170, 150)
+	prow.add_child(player_view)
+	var side := VBoxContainer.new()
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.alignment = BoxContainer.ALIGNMENT_END
+	side.add_child(UI.label(Loc.t("devices"), 14, UI.C_DIM))
+	devices_row = HBoxContainer.new()
+	devices_row.custom_minimum_size = Vector2(0, 52)
+	devices_row.add_theme_constant_override("separation", 6)
+	side.add_child(devices_row)
+	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.85), 3)
+	info_panel.custom_minimum_size = Vector2(0, 74)
+	info_label = UI.wrap_label("", 15, UI.C_TEXT)
+	info_panel.add_child(info_label)
+	side.add_child(info_panel)
+	prow.add_child(side)
+	vb.add_child(prow)
+	hand_area = Control.new()
+	hand_area.custom_minimum_size = Vector2(0, _card_size.y + 44)
+	hand_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_area.resized.connect(func(): _layout_hand(false))
+	vb.add_child(hand_area)
+	vb.add_child(_bottom_bar())
+
+func _build_landscape() -> void:
+	_card_size = Vector2(150, 214)
+	var vb := content_root(6)
+	vb.add_child(top_bar(int(b.player["hp"])))
+	var mid := HBoxContainer.new()
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.add_theme_constant_override("separation", 14)
+	vb.add_child(mid)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(300, 0)
+	left.add_theme_constant_override("separation", 6)
+	mid.add_child(left)
+	player_view = CombatantView.new()
+	player_view.setup(b.player, b, "player", 4.0)
+	player_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(player_view)
+	left.add_child(UI.label(Loc.t("devices"), 14, UI.C_DIM))
+	devices_row = HBoxContainer.new()
+	devices_row.custom_minimum_size = Vector2(0, 52)
+	devices_row.add_theme_constant_override("separation", 6)
+	left.add_child(devices_row)
+	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.add_theme_constant_override("separation", 6)
+	mid.add_child(center)
+	glitch_meter = GlitchMeter.new()
+	glitch_meter.tapped.connect(_explain_glitch)
+	center.add_child(glitch_meter)
+	rules_row = HFlowContainer.new()
+	rules_row.custom_minimum_size = Vector2(0, 30)
+	center.add_child(rules_row)
+	var enemy_area := HBoxContainer.new()
+	enemy_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	enemy_area.alignment = BoxContainer.ALIGNMENT_CENTER
+	enemy_area.add_theme_constant_override("separation", 24)
+	center.add_child(enemy_area)
+	_add_enemies(enemy_area, 4.5)
+	var info_panel := UI.panel(Color(0.06, 0.05, 0.12, 0.85), 3)
+	info_panel.custom_minimum_size = Vector2(0, 58)
+	info_label = UI.wrap_label("", 16, UI.C_TEXT)
+	info_panel.add_child(info_label)
+	center.add_child(info_panel)
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 10)
+	vb.add_child(bottom)
+	var piles := _piles_box(true)
+	piles.custom_minimum_size = Vector2(170, 0)
+	bottom.add_child(piles)
+	hand_area = Control.new()
+	hand_area.custom_minimum_size = Vector2(0, _card_size.y + 40)
+	hand_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_area.resized.connect(func(): _layout_hand(false))
+	bottom.add_child(hand_area)
+	var endbox := VBoxContainer.new()
+	endbox.alignment = BoxContainer.ALIGNMENT_END
+	endbox.custom_minimum_size = Vector2(180, 0)
+	end_btn = UI.button(Loc.t("end_turn") + " (E)", _end_turn, 22, Color("7a3a2a"))
+	end_btn.custom_minimum_size = Vector2(170, 70)
+	endbox.add_child(end_btn)
+	bottom.add_child(endbox)
+
+func _add_enemies(area: HBoxContainer, scale_f: float) -> void:
+	var n: int = b.enemies.size()
+	for e in b.enemies:
+		var spr: String = e["def"].get("sprite", e["id"])
+		var sc := scale_f
+		var w := PixelArt.size_of(spr).x
+		if w > 30:
+			sc = scale_f * 0.95
+		if n >= 3:
+			sc = scale_f * 0.8
+		var v = CombatantView.new()
+		v.setup(e, b, spr, sc)
+		var sz := PixelArt.size_of(spr)
+		v.custom_minimum_size = Vector2(maxf(sz.x * sc, 150.0 if n < 3 else 120.0), sz.y * sc + 120)
+		v.size_flags_vertical = Control.SIZE_SHRINK_END
+		v.tapped.connect(_on_enemy_tapped)
+		v.complaint_tapped.connect(_on_complaint_tapped)
+		if not e["alive"]:
+			v.modulate.a = 0.0
+		area.add_child(v)
+		enemy_views[e["uid"]] = v
+
+func _piles_box(vertical: bool) -> Container:
+	var box: Container = VBoxContainer.new() if vertical else HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var orb := UI.panel(Color("2a1f4a"), 4)
+	energy_label = UI.label("3/3", 30, UI.C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	var ev := VBoxContainer.new()
+	ev.add_theme_constant_override("separation", 0)
+	ev.add_child(UI.label(Loc.t("energy"), 13, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	ev.add_child(energy_label)
+	orb.add_child(ev)
+	orb.custom_minimum_size = Vector2(100, 0)
+	box.add_child(orb)
+	draw_btn = UI.button("", func(): _view_pile("draw"), 16)
+	discard_btn = UI.button("", func(): _view_pile("discard"), 16)
+	box.add_child(draw_btn)
+	box.add_child(discard_btn)
+	return box
+
+func _bottom_bar() -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	var piles := _piles_box(false)
+	piles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(piles)
+	end_btn = UI.button(Loc.t("end_turn"), _end_turn, 24, Color("7a3a2a"))
+	end_btn.custom_minimum_size = Vector2(190, 72)
+	hb.add_child(end_btn)
+	return hb
+
+# ------------------------------------------------------------------ sync
+
+func _sync_all(animate_hand: bool = true) -> void:
+	if b == null:
+		return
+	if player_view != null:
+		player_view.sync()
+	for uid in enemy_views.keys():
+		var v = enemy_views[uid]
+		v.targetable = selected_idx >= 0 and _selected_needs_target() and v.data["alive"]
+		v.targeted = v.targetable and uid == target_uid
+		v.sync()
+	glitch_meter.rewrites = b.rewrite_count
+	glitch_meter.set_value(b.glitch, not animate_hand)
+	_apply_glitch_fx()
+	energy_label.text = "%d/%d" % [b.energy, b.base_energy]
+	energy_label.add_theme_color_override("font_color", UI.C_ACCENT if b.energy > 0 else UI.C_DIM)
+	draw_btn.text = "%s %d" % [Loc.t("draw_pile"), b.draw_pile.size()]
+	discard_btn.text = "%s %d" % [Loc.t("discard_pile"), b.discard.size()]
+	end_btn.disabled = b.phase != "player" or busy
+	_refresh_rules()
+	_refresh_devices()
+	_rebuild_hand(animate_hand)
+	_update_info()
+	# top bar HP mirrors battle HP
+	var tb := get_child(get_child_count() - 1)
+	if tb != null and tb.get_child_count() > 0:
+		var top_panel = tb.get_child(0)
+		if top_panel is PanelContainer:
+			var hpl = top_panel.get_child(0).get_child(0)
+			if hpl is Label:
+				hpl.text = "HP %d/%d" % [int(b.player["hp"]), int(b.player["max_hp"])]
+
+func _apply_glitch_fx() -> void:
+	var tier: int = b.glitch_tier()
+	var fx: float = [0.0, 0.06, 0.18, 0.38][tier]
+	Game.main.set_glitch(fx)
+	if bg != null:
+		bg.glitch = b.glitch
+
+func _refresh_rules() -> void:
+	for c in rules_row.get_children():
+		c.queue_free()
+	if b.rewrites.is_empty():
+		var l := UI.label(("Rules: standard reality" if Loc.lang == "en" else "現行宇宙規則：標準現實"), 14, UI.C_DIM)
+		rules_row.add_child(l)
+		return
+	for m in b.rewrites:
+		var info: Dictionary = Rewrites.INFO[m.id]
+		var btn := Button.new()
+		btn.text = Loc.pick(info, "name")
+		btn.icon = PixelArt.tex(info["icon"])
+		btn.expand_icon = false
+		btn.add_theme_font_size_override("font_size", 15)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			var sb := UI.button_box(st, Color("5a2a6e"))
+			sb.content_margin_top = 2
+			sb.content_margin_bottom = 4
+			sb.content_margin_left = 8
+			sb.content_margin_right = 8
+			btn.add_theme_stylebox_override(st, sb)
+		btn.focus_mode = Control.FOCUS_NONE
+		var rid: String = m.id
+		btn.pressed.connect(func():
+			var inf: Dictionary = Rewrites.INFO[rid]
+			Overlays.info(overlay_parent(), Loc.pick(inf, "name"), Loc.pick(inf, "desc"), inf["icon"]))
+		rules_row.add_child(btn)
+
+func _refresh_devices() -> void:
+	for c in devices_row.get_children():
+		c.queue_free()
+	if b.devices.is_empty():
+		devices_row.add_child(UI.label("—", 16, UI.C_DIM))
+		return
+	for d in b.devices:
+		var dd: Dictionary = Cards.DEVICES[d["id"]]
+		var btn := TextureButton.new()
+		btn.texture_normal = PixelArt.tex(dd["icon"])
+		btn.ignore_texture_size = true
+		btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		btn.custom_minimum_size = Vector2(48, 48)
+		var did: Dictionary = d
+		btn.pressed.connect(func():
+			var ddd: Dictionary = Cards.DEVICES[did["id"]]
+			Overlays.info(overlay_parent(), Loc.pick(ddd, "name") + ("+" if did["up"] else ""), Loc.device_text(ddd, did["up"]), ddd["icon"]))
+		if int(dd["every"]) > 1:
+			var l := UI.label("%d/%d" % [int(d["timer"]), int(dd["every"])], 13, UI.C_GOLD)
+			l.position = Vector2(26, 30)
+			btn.add_child(l)
+		devices_row.add_child(btn)
+
+func _rebuild_hand(animate: bool) -> void:
+	for cv in card_views:
+		if is_instance_valid(cv) and not cv.is_dragging():
+			cv.queue_free()
+	card_views.clear()
+	for i in b.hand.size():
+		var c: Dictionary = b.hand[i]
+		var cv = CardView.new()
+		cv.hand_index = i
+		cv.draggable = true
+		var tgt = null
+		if target_uid >= 0:
+			tgt = b.find_enemy(target_uid)
+		elif b.living_enemies().size() == 1:
+			tgt = b.living_enemies()[0]
+		cv.target = tgt
+		cv.setup(c, _card_size, b)
+		cv.playable = b.play_block_reason(i) == ""
+		cv.selected = i == selected_idx
+		cv.refresh()
+		cv.tapped.connect(_on_card_tapped)
+		cv.drag_started.connect(_on_drag_started)
+		cv.drag_released.connect(_on_drag_released)
+		hand_area.add_child(cv)
+		card_views.append(cv)
+		if animate and not _known_uids.has(c["uid"]):
+			cv.position = Vector2(-_card_size.x, hand_area.size.y)
+			cv.modulate.a = 0.0
+		_known_uids[c["uid"]] = true
+	_layout_hand(animate)
+
+func _layout_hand(animate: bool) -> void:
+	if hand_area == null:
+		return
+	var n := card_views.size()
+	if n == 0:
+		return
+	var avail := hand_area.size.x
+	var cw := _card_size.x
+	var step := minf(cw + 8.0, (avail - cw) / maxf(1.0, n - 1.0))
+	var total := cw + step * (n - 1)
+	var x0 := (avail - total) / 2.0
+	for i in n:
+		var cv = card_views[i]
+		if not is_instance_valid(cv) or cv.is_dragging():
+			continue
+		var y := 30.0
+		var center_off := (i - (n - 1) / 2.0)
+		var rot := center_off * 0.025 if n > 3 else 0.0
+		y += absf(center_off) * absf(center_off) * 1.6
+		if i == selected_idx:
+			y -= 34.0
+			rot = 0.0
+		var pos := Vector2(x0 + step * i, y)
+		cv.z_index = 10 if i == selected_idx else i
+		cv.home_pos = pos
+		if animate:
+			var tw: Tween = cv.create_tween().set_parallel(true)
+			tw.tween_property(cv, "position", pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(cv, "rotation", rot, 0.22)
+			tw.tween_property(cv, "modulate:a", 1.0, 0.18)
+			tw.tween_property(cv, "scale", Vector2(1.06, 1.06) if i == selected_idx else Vector2.ONE, 0.15)
+		else:
+			cv.position = pos
+			cv.rotation = rot
+			cv.modulate.a = 1.0
+			cv.scale = Vector2(1.06, 1.06) if i == selected_idx else Vector2.ONE
+
+func _update_info() -> void:
+	if info_label == null:
+		return
+	if selected_idx >= 0 and selected_idx < b.hand.size():
+		var def: Dictionary = b.card_def(b.hand[selected_idx])
+		var tgt = b.find_enemy(target_uid) if target_uid >= 0 else null
+		var txt := "【%s】%s" % [Loc.pick(def, "name"), Loc.card_text(def, b, tgt).replace("\n", " ")]
+		var reason: String = b.play_block_reason(selected_idx)
+		if reason != "":
+			txt = "(%s) " % Loc.t(reason if reason in ["no_energy", "unplayable"] else "unplayable") + txt
+		txt += _glossary(def)
+		info_label.text = txt
+		return
+	if b.phase == "player":
+		var hint := ("Tap a card to inspect · tap again or tap an enemy to play · drag works too" if Loc.lang == "en" else "點卡牌查看說明 · 再點一次或點敵人打出 · 也可以拖曳")
+		var lines := [hint]
+		for e in b.living_enemies():
+			var v = enemy_views.get(e["uid"])
+			if v != null:
+				lines.append("%s：%s" % [Loc.pick(e["def"], "name"), v.intent_text()])
+		info_label.text = "\n".join(lines.slice(0, 3)) if not Platform.landscape else "  |  ".join(lines.slice(1)) if lines.size() > 1 else hint
+	else:
+		info_label.text = ""
+
+func _glossary(def: Dictionary) -> String:
+	var seen := {}
+	var out := ""
+	var effs: Array = def.get("effects", []).duplicate()
+	if def.has("bonus"):
+		effs += def["bonus"]["effects"]
+	for eff in effs:
+		if eff["op"] == "status" and not seen.has(eff["status"]):
+			seen[eff["status"]] = true
+			var st: Dictionary = Loc.STATUS[eff["status"]]
+			out += "\n· %s：%s" % [Loc.pick(st, "name"), Loc.pick(st, "desc")]
+	if def.has("bonus"):
+		var tier := int(def["bonus"]["tier"])
+		out += ("\n· Glitch Bonus: active while Glitch is %s or higher (%s)" % [Loc.tier_name(tier), "ON" if b.glitch_tier() >= tier else "off"]) if Loc.lang == "en" else ("\n· 崩壞加成：崩壞指數達【%s】以上時啟動（目前%s）" % [Loc.tier_name(tier), "啟動中" if b.glitch_tier() >= tier else "未啟動"])
+	return out
+
+func _selected_needs_target() -> bool:
+	if selected_idx < 0 or selected_idx >= b.hand.size():
+		return false
+	return b.card_def(b.hand[selected_idx]).get("target", "") == "enemy"
+
+# ------------------------------------------------------------------ input
+
+func _on_card_tapped(cv) -> void:
+	if busy or b.phase != "player":
+		return
+	var i: int = cv.hand_index
+	if i == selected_idx:
+		_try_play_selected()
+		return
+	_select(i)
+
+func _select(i: int) -> void:
+	selected_idx = i
+	Audio.sfx("card", 0.1, -6.0)
+	if _selected_needs_target():
+		var living: Array = b.living_enemies()
+		if target_uid < 0 or b.find_enemy(target_uid) == null or not b.find_enemy(target_uid)["alive"]:
+			target_uid = living[0]["uid"] if living.size() == 1 else -1
+	_sync_all(true)
+
+func _try_play_selected() -> void:
+	if selected_idx < 0:
+		return
+	var reason: String = b.play_block_reason(selected_idx)
+	if reason != "":
+		Audio.sfx("error")
+		Overlays.toast(overlay_parent(), Loc.t(reason if reason in ["no_energy", "unplayable"] else "unplayable"), UI.C_WARN)
+		if selected_idx < card_views.size():
+			var cv = card_views[selected_idx]
+			var tw: Tween = cv.create_tween()
+			tw.tween_property(cv, "rotation", 0.08, 0.05)
+			tw.tween_property(cv, "rotation", -0.08, 0.08)
+			tw.tween_property(cv, "rotation", 0.0, 0.05)
+		return
+	if _selected_needs_target():
+		var t = b.find_enemy(target_uid)
+		if t == null or not t["alive"]:
+			var living: Array = b.living_enemies()
+			if living.size() == 1:
+				target_uid = living[0]["uid"]
+			else:
+				Overlays.toast(overlay_parent(), Loc.t("tap_target"), UI.C_ACCENT)
+				return
+	_play(selected_idx, target_uid)
+
+func _on_enemy_tapped(v) -> void:
+	if busy:
+		return
+	var uid: int = v.data["uid"]
+	if not v.data["alive"]:
+		return
+	if selected_idx >= 0 and _selected_needs_target():
+		target_uid = uid
+		_try_play_selected()
+		return
+	target_uid = uid
+	var txt: String = "%s — %s" % [Loc.pick(v.data["def"], "name"), v.intent_text()]
+	if v.data["def"].has("reaction_note"):
+		txt += "\n" + Loc.pick(v.data["def"], "reaction_note")
+	info_label.text = txt
+	_sync_all(false)
+	info_label.text = txt
+
+func _on_complaint_tapped(v) -> void:
+	var c: Dictionary = v.data["def"]["complaint"]
+	var body := "「%s」\n\n%s：%s" % [Loc.pick(c, "text"), ("Resolve by" if Loc.lang == "en" else "受理條件"), Loc.pick(c, "hint")]
+	body += ("\n\nReward: they go On Hold (skip next action) + 15 bonus pay." if Loc.lang == "en" else "\n\n受理後：對方進入【保留中】（跳過下次行動），並獲得 15 處理獎金。")
+	if v.data["complaint_done"]:
+		body += ("\n\n○ RESOLVED" if Loc.lang == "en" else "\n\n○ 已受理")
+	if v.data["def"].has("reaction_note"):
+		body += "\n\n" + Loc.pick(v.data["def"], "reaction_note")
+	Overlays.info(overlay_parent(), "%s %s %s" % [Loc.t("complaint"), v.data["def"].get("case", ""), Loc.pick(v.data["def"], "name")], body, v.sprite_id)
+
+func _on_drag_started(cv) -> void:
+	if busy or b.phase != "player":
+		return
+	selected_idx = cv.hand_index
+	cv.z_index = 100
+	cv.rotation = 0.0
+	cv.scale = Vector2(1.08, 1.08)
+
+func _on_drag_released(cv, gpos: Vector2) -> void:
+	if busy or b.phase != "player":
+		_layout_hand(true)
+		return
+	var i: int = cv.hand_index
+	var line := hand_area.global_position.y + 10.0
+	if gpos.y < line and b.play_block_reason(i) == "":
+		var def: Dictionary = b.card_def(b.hand[i])
+		if def.get("target", "") == "enemy":
+			var hit := -1
+			var best := 1e9
+			for uid in enemy_views.keys():
+				var v = enemy_views[uid]
+				if not v.data["alive"]:
+					continue
+				var r := Rect2(v.global_position, v.size)
+				if r.grow(20).has_point(gpos):
+					hit = uid
+					break
+				var d: float = v.sprite_center_global().distance_to(gpos)
+				if d < best:
+					best = d
+					if b.living_enemies().size() == 1:
+						hit = uid
+			if hit >= 0:
+				_play(i, hit)
+				return
+		else:
+			_play(i, -1)
+			return
+	elif gpos.y < line:
+		Audio.sfx("error")
+		Overlays.toast(overlay_parent(), Loc.t(b.play_block_reason(i) if b.play_block_reason(i) in ["no_energy", "unplayable"] else "unplayable"), UI.C_WARN)
+	selected_idx = i
+	_sync_all(true)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if b == null or busy or b.phase != "player":
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: int = event.keycode
+		if k >= KEY_1 and k <= KEY_9:
+			var idx: int = k - KEY_1
+			if idx < b.hand.size():
+				if idx == selected_idx:
+					_try_play_selected()
+				else:
+					_select(idx)
+			get_viewport().set_input_as_handled()
+		elif k == KEY_0:
+			if b.hand.size() >= 10:
+				_select(9)
+			get_viewport().set_input_as_handled()
+		elif k == KEY_TAB or k == KEY_UP or k == KEY_DOWN:
+			var living: Array = b.living_enemies()
+			if not living.is_empty():
+				var pos := 0
+				for j in living.size():
+					if living[j]["uid"] == target_uid:
+						pos = (j + 1) % living.size()
+				target_uid = living[pos]["uid"]
+				_sync_all(false)
+			get_viewport().set_input_as_handled()
+		elif k == KEY_LEFT or k == KEY_RIGHT:
+			if not b.hand.is_empty():
+				var d := -1 if k == KEY_LEFT else 1
+				_select(posmod(selected_idx + d if selected_idx >= 0 else 0, b.hand.size()))
+			get_viewport().set_input_as_handled()
+		elif k == KEY_ENTER or k == KEY_SPACE or k == KEY_KP_ENTER:
+			_try_play_selected()
+			get_viewport().set_input_as_handled()
+		elif k == KEY_E:
+			_end_turn()
+			get_viewport().set_input_as_handled()
+
+func _view_pile(which: String) -> void:
+	if b == null:
+		return
+	var pile: Array = b.draw_pile if which == "draw" else b.discard
+	var title := Loc.t("draw_pile") if which == "draw" else Loc.t("discard_pile")
+	if which == "draw":
+		title += (" (order hidden)" if Loc.lang == "en" else "（順序隱藏）")
+	Overlays.deck_picker(overlay_parent(), pile, title, Callable())
+
+func _explain_glitch() -> void:
+	var body := ""
+	for t in 4:
+		body += "【%s】%s\n" % [Loc.tier_name(t), Loc.tier_desc(t)]
+	body += ("\nReality Rewrites this battle: %d / %d" % [b.rewrite_count, b.REWRITE_CAP]) if Loc.lang == "en" else ("\n本場現實重寫次數：%d / %d" % [b.rewrite_count, b.REWRITE_CAP])
+	Overlays.info(overlay_parent(), Loc.t("glitch") + " %d" % b.glitch, body, "i_glitch")
+
+# ------------------------------------------------------------------ actions
+
+func _play(idx: int, tuid: int) -> void:
+	if busy or b.phase != "player":
+		return
+	var gen := _gen
+	var cv = card_views[idx] if idx < card_views.size() else null
+	var def: Dictionary = b.card_def(b.hand[idx])
+	busy = true
+	if not b.play_card(idx, tuid):
+		busy = false
+		return
+	match def["type"]:
+		"enforce": Audio.sfx("stamp")
+		"exploit": Audio.sfx("glitch", 0.1, -3.0)
+		"device": Audio.sfx("printer_jam", 0.05, -4.0)
+		_: Audio.sfx("card")
+	selected_idx = -1
+	if cv != null and is_instance_valid(cv):
+		card_views.erase(cv)
+		var dest := Vector2(hand_area.size.x / 2.0 - _card_size.x / 2.0, -260)
+		if tuid >= 0 and enemy_views.has(tuid):
+			dest = enemy_views[tuid].sprite_center_global() - hand_area.global_position - _card_size / 2.0
+		cv.z_index = 100
+		var tw: Tween = cv.create_tween().set_parallel(true)
+		tw.tween_property(cv, "position", dest, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(cv, "scale", Vector2(0.6, 0.6), 0.18)
+		tw.tween_property(cv, "modulate:a", 0.0, 0.22).set_delay(0.08)
+		tw.chain().tween_callback(cv.queue_free)
+	await get_tree().create_timer(0.12).timeout
+	if gen != _gen:
+		return
+	await _process_events(b.take_events(), gen)
+	if gen != _gen:
+		return
+	busy = false
+	_sync_all(true)
+	_post_action_checks()
+
+func _end_turn() -> void:
+	if busy or b == null or b.phase != "player":
+		return
+	var gen := _gen
+	busy = true
+	selected_idx = -1
+	end_btn.disabled = true
+	Audio.sfx("turn")
+	for cv in card_views:
+		if is_instance_valid(cv):
+			var tw: Tween = cv.create_tween().set_parallel(true)
+			tw.tween_property(cv, "position", Vector2(hand_area.size.x, cv.position.y + 60), 0.25)
+			tw.tween_property(cv, "modulate:a", 0.0, 0.25)
+	b.end_turn()
+	await get_tree().create_timer(0.25).timeout
+	if gen != _gen:
+		return
+	await _process_events(b.take_events(), gen)
+	if gen != _gen:
+		return
+	busy = false
+	_sync_all(true)
+	_post_action_checks()
+
+func _speed() -> float:
+	return 0.5 if Game.settings.get("fast", false) else 1.0
+
+func _view_for(uid: int):
+	if uid == 0:
+		return player_view
+	return enemy_views.get(uid)
+
+func _process_events(evs: Array, gen: int) -> void:
+	var sp := _speed()
+	var op: Control = overlay_parent()
+	for ev in evs:
+		if gen != _gen:
+			return
+		var t: String = ev["t"]
+		match t:
+			"damage":
+				var v = _view_for(int(ev["uid"]))
+				if v == null or not is_instance_valid(v):
+					continue
+				v.disp_block = maxi(0, v.disp_block - int(ev["blocked"]))
+				v.disp_hp -= int(ev["lost"])
+				v.refresh()
+				if int(ev["lost"]) > 0:
+					Overlays.float_number(op, "-%d" % int(ev["lost"]), Color("ff6b6b"), v.sprite_center_global(), int(ev["lost"]) >= 12)
+					v.flash()
+				elif int(ev["blocked"]) > 0:
+					Overlays.float_number(op, ("Blocked" if Loc.lang == "en" else "格擋"), UI.C_BLOCK, v.sprite_center_global())
+				if int(ev["uid"]) == 0:
+					Audio.sfx("hit_player")
+					if int(ev["lost"]) > 0:
+						Game.main.shake(8.0)
+				else:
+					Audio.sfx("hit")
+				await get_tree().create_timer(0.09 * sp).timeout
+			"hp_loss":
+				var v2 = _view_for(int(ev["uid"]))
+				if v2 == null or not is_instance_valid(v2):
+					continue
+				v2.disp_hp -= int(ev["amount"])
+				v2.refresh()
+				Overlays.float_number(op, "-%d" % int(ev["amount"]), Color("e0c060"), v2.sprite_center_global())
+				await get_tree().create_timer(0.08 * sp).timeout
+			"block":
+				var v3 = _view_for(int(ev["uid"]))
+				if v3 == null or not is_instance_valid(v3):
+					continue
+				v3.disp_block += int(ev["amount"])
+				v3.refresh()
+				Overlays.float_number(op, "+%d" % int(ev["amount"]), UI.C_BLOCK, v3.sprite_center_global())
+				Audio.sfx("block", 0.08, -3.0)
+			"heal":
+				var v4 = _view_for(int(ev["uid"]))
+				if v4 != null and is_instance_valid(v4):
+					v4.disp_hp += int(ev["amount"])
+					v4.refresh()
+					Overlays.float_number(op, "+%d" % int(ev["amount"]), UI.C_GOOD, v4.sprite_center_global())
+					Audio.sfx("heal")
+			"status":
+				var v5 = _view_for(int(ev["uid"]))
+				if v5 != null and is_instance_valid(v5):
+					v5.refresh()
+					var s: String = ev["status"]
+					var amt := int(ev["amount"])
+					var good: bool = Loc.STATUS.get(s, {}).get("good", false)
+					if s == "hold":
+						Overlays.float_number(op, Loc.status_name(s) + "!", UI.C_ACCENT, v5.sprite_center_global() - Vector2(0, 30))
+						Audio.sfx("phone")
+					else:
+						Overlays.float_number(op, "%s %+d" % [Loc.status_name(s), amt], UI.C_GOOD if good else UI.C_WARN, v5.sprite_center_global() - Vector2(0, 30))
+						Audio.sfx("buff" if good else "debuff", 0.05, -4.0)
+					await get_tree().create_timer(0.05 * sp).timeout
+			"immune":
+				var v6 = _view_for(int(ev["uid"]))
+				if v6 != null and is_instance_valid(v6):
+					Overlays.float_number(op, ("Processed" if Loc.lang == "en" else "已受理，無法保留"), UI.C_DIM, v6.sprite_center_global() - Vector2(0, 30))
+			"glitch":
+				glitch_meter.set_value(int(ev["value"]))
+				glitch_meter.rewrites = b.rewrite_count
+				if bg != null:
+					bg.glitch = int(ev["value"])
+				if int(ev["tier"]) > int(ev["old_tier"]):
+					Audio.sfx("glitch")
+					Game.main.set_glitch([0.0, 0.06, 0.18, 0.38][int(ev["tier"])], 0.6)
+					Overlays.toast(op, "%s【%s】" % [Loc.t("glitch"), Loc.tier_name(int(ev["tier"]))], [UI.C_TEXT, UI.C_GOLD, UI.C_WARN, UI.C_GLITCH][int(ev["tier"])])
+					await get_tree().create_timer(0.25 * sp).timeout
+				elif int(ev["tier"]) < int(ev["old_tier"]):
+					Game.main.set_glitch([0.0, 0.06, 0.18, 0.38][int(ev["tier"])])
+			"death":
+				var v7 = _view_for(int(ev["uid"]))
+				if v7 != null and is_instance_valid(v7) and v7 != player_view:
+					v7.disp_hp = 0
+					v7.refresh()
+					v7.die()
+					Audio.sfx("death")
+					if target_uid == int(ev["uid"]):
+						target_uid = -1
+					await get_tree().create_timer(0.25 * sp).timeout
+			"enemy_action":
+				var v8 = _view_for(int(ev["uid"]))
+				if v8 != null and is_instance_valid(v8):
+					await get_tree().create_timer(0.28 * sp).timeout
+					v8.lunge()
+					var intent: String = ev.get("intent", "")
+					if intent == "defend":
+						Audio.sfx("block")
+					elif intent == "buff":
+						Audio.sfx("buff")
+					elif intent == "debuff":
+						Audio.sfx("debuff")
+					var mv: Dictionary = v8.data["def"]["moves"].get(ev["move"], {})
+					Overlays.float_number(op, str(mv.get("name", "")), Color.WHITE, v8.sprite_center_global() - Vector2(0, 70))
+					await get_tree().create_timer(0.18 * sp).timeout
+			"enemy_skip":
+				var v9 = _view_for(int(ev["uid"]))
+				if v9 != null and is_instance_valid(v9):
+					await get_tree().create_timer(0.2 * sp).timeout
+					Overlays.float_number(op, ("On Hold... zzz" if Loc.lang == "en" else "保留中……zzz"), UI.C_ACCENT, v9.sprite_center_global() - Vector2(0, 60))
+					Audio.sfx("phone", 0.0, -6.0)
+					await get_tree().create_timer(0.35 * sp).timeout
+			"complaint":
+				var v10 = _view_for(int(ev["uid"]))
+				Audio.sfx("complaint")
+				if v10 != null and is_instance_valid(v10):
+					v10.refresh()
+					var e: Dictionary = v10.data
+					var line := Loc.pick(e["def"]["complaint"], "line")
+					Overlays.toast(op, "○ %s\n「%s」 +15$" % [Loc.t("satisfied"), line], UI.C_GOOD, v10.sprite_center_global() - Vector2(0, 40), 2.4)
+				await get_tree().create_timer(0.6 * sp).timeout
+			"rewrite":
+				var info: Dictionary = Rewrites.INFO[ev["id"]]
+				Audio.sfx("rewrite")
+				Game.main.set_glitch(0.06, 1.0)
+				Overlays.toast(op, "%s：%s" % [Loc.t("rewrite_title"), Loc.pick(info, "name")], UI.C_GLITCH, Vector2(-1, -1), 2.0)
+				_refresh_rules()
+				await get_tree().create_timer(0.5 * sp).timeout
+			"enemy_react":
+				var v11 = _view_for(int(ev["uid"]))
+				if v11 != null and is_instance_valid(v11) and v11.data["def"].has("reaction_note"):
+					v11.flash()
+					Overlays.float_number(op, ("Reacts!" if Loc.lang == "en" else "反應！"), UI.C_GLITCH, v11.sprite_center_global() - Vector2(0, 50))
+					await get_tree().create_timer(0.3 * sp).timeout
+			"enemy_phase":
+				var line2: String = ev.get("line", "")
+				if line2 != "":
+					Audio.sfx("error")
+					Game.main.shake(12.0)
+					Overlays.toast(op, "「%s」" % line2, UI.C_HP, Vector2(-1, -1), 2.4)
+					await get_tree().create_timer(0.8 * sp).timeout
+			"overtime":
+				Overlays.toast(op, Loc.t("overtime"), UI.C_WARN)
+				Audio.sfx("phone")
+			"reality_tear":
+				Overlays.toast(op, Loc.t("tear"), UI.C_GLITCH)
+				Game.main.set_glitch(0.38, 0.8)
+			"execute":
+				var v12 = _view_for(int(ev["uid"]))
+				if v12 != null and is_instance_valid(v12):
+					Overlays.float_number(op, ("CASE CLOSED!" if Loc.lang == "en" else "強制結案！"), UI.C_HP, v12.sprite_center_global() - Vector2(0, 60), true)
+					Game.main.shake(10.0)
+			"counter":
+				var v13 = _view_for(int(ev["uid"]))
+				if v13 != null and is_instance_valid(v13):
+					Overlays.float_number(op, ("Countersuit!" if Loc.lang == "en" else "反訴！"), UI.C_GOLD, v13.sprite_center_global() - Vector2(0, 50))
+			"junk":
+				Overlays.toast(op, ("+%d junk card(s) in discard" % int(ev["count"])) if Loc.lang == "en" else ("棄牌堆被塞了 %d 張雜務卡" % int(ev["count"])), UI.C_DIM)
+			"strip":
+				var v14 = _view_for(int(ev["uid"]))
+				if v14 != null and is_instance_valid(v14):
+					v14.disp_block = 0
+					v14.refresh()
+			"bonus":
+				Overlays.toast(op, Loc.t("bonus_tag") + "!", UI.C_GLITCH, Vector2(-1, Platform.logical_size().y * 0.55), 0.9)
+			"replay":
+				Overlays.toast(op, ("Déjà vu!" if Loc.lang == "en" else "既視感！"), UI.C_GLITCH, Vector2(-1, Platform.logical_size().y * 0.5), 0.9)
+			"device":
+				Audio.sfx("printer_jam", 0.15, -10.0)
+				await get_tree().create_timer(0.12 * sp).timeout
+			"device_added", "device_removed":
+				_refresh_devices()
+			"shuffle":
+				Audio.sfx("draw", 0.1, -4.0)
+			"turn_start":
+				if int(ev["turn"]) > 1:
+					Overlays.toast(op, ("Turn %d" if Loc.lang == "en" else "第 %d 回合") % int(ev["turn"]), UI.C_DIM, Vector2(-1, Platform.logical_size().y * 0.62), 0.8)
+			"warning":
+				preload("res://src/core/save_system.gd").log_error("battle warning: %s" % str(ev))
+	_sync_all(true)
+
+func _post_action_checks() -> void:
+	if b == null or _ended:
+		return
+	if b.phase == "rewrite":
+		_show_rewrite()
+	elif b.phase == "won":
+		_ended = true
+		busy = true
+		Audio.sfx("victory")
+		Game.main.set_glitch(0.0)
+		Overlays.toast(overlay_parent(), Loc.t("victory"), UI.C_GOLD, Vector2(-1, -1), 1.6)
+		await get_tree().create_timer(1.4).timeout
+		Game.finish_battle()
+	elif b.phase == "lost":
+		_ended = true
+		busy = true
+		Audio.sfx("defeat")
+		Game.main.set_glitch(0.3, 1.0)
+		Overlays.toast(overlay_parent(), Loc.t("defeat"), UI.C_HP, Vector2(-1, -1), 1.8)
+		await get_tree().create_timer(1.6).timeout
+		Game.finish_battle()
+
+func _show_rewrite() -> void:
+	if b.phase != "rewrite":
+		return
+	busy = true
+	Audio.sfx("rewrite")
+	Game.main.set_glitch(0.5, 1.0)
+	var root := Control.new()
+	UI.full_rect(root)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay_parent().add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.08, 0.0, 0.12, 0.85)
+	UI.full_rect(dim)
+	root.add_child(dim)
+	var scroll := ScrollContainer.new()
+	UI.full_rect(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	vb.custom_minimum_size = Vector2(minf(1100.0, Platform.logical_size().x - 32), 0)
+	center.add_child(vb)
+	var title := UI.label(Loc.t("rewrite_title"), 48, UI.C_GLITCH, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	title.add_theme_constant_override("outline_size", 10)
+	vb.add_child(title)
+	vb.add_child(UI.wrap_label(Loc.t("rewrite_sub"), 20, UI.C_TEXT))
+	var choices: Container = HBoxContainer.new() if Platform.landscape else VBoxContainer.new()
+	choices.add_theme_constant_override("separation", 14)
+	vb.add_child(choices)
+	for i in b.rewrite_choices.size():
+		var rid: String = b.rewrite_choices[i]
+		var info: Dictionary = Rewrites.INFO[rid]
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 120) if not Platform.landscape else Vector2(250, 280)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for st in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, UI.button_box(st, Color("3a1a50")))
+		var inner: Container = HBoxContainer.new() if not Platform.landscape else VBoxContainer.new()
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UI.full_rect(inner)
+		inner.offset_left = 14
+		inner.offset_right = -14
+		inner.offset_top = 10
+		inner.offset_bottom = -10
+		inner.add_theme_constant_override("separation", 12)
+		inner.add_child(UI.icon(info["icon"], 5.0))
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(UI.label(Loc.pick(info, "name"), 26, UI.C_GLITCH))
+		var d := UI.wrap_label(Loc.pick(info, "desc"), 19)
+		tv.add_child(d)
+		inner.add_child(tv)
+		btn.add_child(inner)
+		var idx: int = i
+		btn.pressed.connect(func():
+			Audio.sfx("stamp")
+			root.queue_free()
+			b.choose_rewrite(idx)
+			busy = false
+			var gen := _gen
+			busy = true
+			await _process_events(b.take_events(), gen)
+			if gen != _gen:
+				return
+			busy = false
+			_sync_all(true)
+			_post_action_checks())
+		choices.add_child(btn)
+		btn.modulate.a = 0.0
+		var tw := btn.create_tween()
+		tw.tween_interval(0.15 * i)
+		tw.tween_property(btn, "modulate:a", 1.0, 0.25)
+	vb.add_child(UI.label(("Rewrite %d / %d this battle" % [b.rewrite_count + 1, b.REWRITE_CAP]) if Loc.lang == "en" else ("本場第 %d / %d 次重寫" % [b.rewrite_count + 1, b.REWRITE_CAP]), 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
