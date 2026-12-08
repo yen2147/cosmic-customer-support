@@ -1,9 +1,9 @@
 extends RefCounted
-## Run-level tests + balance simulation (a desk bot plays complete runs with specialty preferences).
+## Run-level tests + balance simulation (a swing bot plays complete runs with specialty preferences).
 
 const RunState = preload("res://src/core/run_state.gd")
 const MapGen = preload("res://src/core/map_gen.gd")
-const Bot = preload("res://src/core/desk_bot.gd")
+const Bot = preload("res://src/core/swing_bot.gd")
 const Desk = preload("res://src/data/desk.gd")
 const Events = preload("res://src/data/events.gd")
 const Rng = preload("res://src/core/rng.gd")
@@ -57,13 +57,13 @@ func test_save_roundtrip() -> void:
 	r.new_run(4242)
 	var key: String = r.available_nodes()[0]
 	r.enter_node(key)
-	r.upgrade_tool("stamp")
+	r.upgrade_tool("blade")
 	r.add_perk("zen_plant")
 	var json := JSON.stringify(r.data)
 	var r2 = RunState.new()
 	check(r2.load_data(JSON.parse_string(json)), "load ok")
 	check(r2.data["perks"] == r.data["perks"], "perks preserved")
-	check(typeof(r2.data["tools"]["stamp"]) == TYPE_INT and int(r2.data["tools"]["stamp"]) == 2, "tool levels int after load")
+	check(typeof(r2.data["tools"]["blade"]) == TYPE_INT and int(r2.data["tools"]["blade"]) == 2, "tool levels int after load")
 	check(r2.available_nodes() == r.available_nodes(), "map navigation preserved after JSON")
 	check(typeof(r2.data["hp"]) == TYPE_INT, "hp int after load")
 	check(r2.shift_seed(key) == r.shift_seed(key), "same shift seed after reload")
@@ -99,8 +99,9 @@ func sim_run(seed_value: int, pref: String, opts := {}) -> Dictionary:
 	if opts.has("rank"):
 		o["rank"] = int(opts["rank"])
 	r.new_run(seed_value, o)
-	var think: float = float(opts.get("think", 0.5))
-	var err: float = float(opts.get("err", 0.07))
+	var think: float = float(opts.get("think", 0.38))
+	var err: float = float(opts.get("err", 70.0))
+	var skill: float = float(opts.get("skill", 0.55))
 	var rng = Rng.new(seed_value)
 	var meta := {"flags": {}, "clues": 0}
 	var stars_total := 0
@@ -129,7 +130,7 @@ func sim_run(seed_value: int, pref: String, opts := {}) -> Dictionary:
 		match n["type"]:
 			"battle", "elite", "boss":
 				var sh = r.make_shift(key)
-				Bot.play(sh, think, err, seed_value + shifts)
+				Bot.play(sh, think, err, seed_value + shifts, skill)
 				shifts += 1
 				stars_total += int(sh.result.get("stars", 0))
 				var rw: Dictionary = r.finish_shift(sh, key)
@@ -272,8 +273,8 @@ func test_reward_choices() -> void:
 		r.data["tools"][id] = 3
 	var ch2: Array = r.reward_choices(Rng.new(1), "normal", 3)
 	check(ch2.all(func(c): return c["type"] == "perk"), "no upgrades when all tools are maxed")
-	r.upgrade_tool("stamp")
-	check(int(r.data["tools"]["stamp"]) == 3, "tool level capped at 3")
+	r.upgrade_tool("blade")
+	check(int(r.data["tools"]["blade"]) == 3, "tool level capped at 3")
 
 func test_shop() -> void:
 	var r = RunState.new()
@@ -290,8 +291,8 @@ func test_finish_shift() -> void:
 	var key: String = r.available_nodes()[0]
 	r.enter_node(key)
 	var sh = r.make_shift(key)
-	check(sh.tools["stamp"] == 1 and sh.perks.has("lanyard"), "shift gets the build")
-	Bot.play(sh, 0.4, 0.03, 1)
+	check(sh.tools["blade"] == 1 and sh.perks.has("lanyard"), "shift gets the build")
+	Bot.play(sh, 0.3, 40.0, 1, 0.8)
 	var g0 := int(r.data["gold"])
 	var rw: Dictionary = r.finish_shift(sh, key)
 	check(not rw.is_empty(), "good shift gives rewards")
@@ -326,7 +327,7 @@ func test_archetype_balance() -> void:
 	for pref in ["enforce", "negotiate", "exploit", "device", ""]:
 		var wins := 0
 		for s in 10:
-			if sim_run(2000 + s * 13, pref, {"think": 0.45, "err": 0.05})["won"]:
+			if sim_run(2000 + s * 13, pref, {"think": 0.45, "err": 90.0, "skill": 0.45})["won"]:
 				wins += 1
 		line += " %s %d" % [pref if pref != "" else "none", wins]
 		check(wins >= 1, "%s can win" % (pref if pref != "" else "no specialty"))

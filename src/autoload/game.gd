@@ -8,7 +8,7 @@ const Meta = preload("res://src/data/meta.gd")
 const Daily = preload("res://src/data/daily.gd")
 
 const META_VERSION := 1
-const VERSION := "0.5.0"
+const VERSION := "0.6.0"
 
 var run = null
 var meta: Dictionary = {}
@@ -171,7 +171,7 @@ func enter_node(key: String) -> void:
 		"event", "special":
 			goto("event", {"key": key, "type": n["type"]})
 
-## 新人訓練: a scripted practice shift that teaches select → tool, combos, patience and glitch by doing.
+## 新人訓練: a scripted practice shift that teaches hook → swing → cut, dodging and glitch by doing.
 var training := false
 
 func training_done() -> bool:

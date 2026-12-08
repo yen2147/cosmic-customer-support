@@ -1,10 +1,11 @@
 extends SceneTree
 ## Headless test runner:  godot --headless --path . -s res://tests/run_tests.gd
-## Exit code 0 = all passed. Shift-engine tests live here; run-level tests in test_run.gd.
+## Exit code 0 = all passed. Swing-engine tests live here; run-level tests in test_run.gd.
 
 const Shift = preload("res://src/core/shift.gd")
-const Bot = preload("res://src/core/desk_bot.gd")
+const Bot = preload("res://src/core/swing_bot.gd")
 const Desk = preload("res://src/data/desk.gd")
+const Meta = preload("res://src/data/meta.gd")
 const PixelArt = preload("res://src/art/pixel_art.gd")
 const Rng = preload("res://src/core/rng.gd")
 
@@ -16,9 +17,9 @@ var current := ""
 func _init() -> void:
 	var t0 := Time.get_ticks_msec()
 	var suites := [
-		"test_data_integrity", "test_serve_basic", "test_wrong_tool", "test_combo", "test_ordered_vip",
-		"test_utility_tools", "test_jam_reboot", "test_glitch_tiers", "test_rewrite_rules", "test_perks",
-		"test_boss", "test_quota_stars", "test_angry", "test_specials", "test_determinism", "test_fuzz", "test_bot_shifts",
+		"test_data_integrity", "test_rope", "test_anchor_pick", "test_cut", "test_slow", "test_ordered", "test_armored",
+		"test_combo", "test_attacks", "test_stomp", "test_glitch_rewrite", "test_rules", "test_perks", "test_specials",
+		"test_boss", "test_quota_stars", "test_determinism", "test_fuzz", "test_bot_shifts",
 	]
 	for name in suites:
 		current = name
@@ -44,12 +45,14 @@ func check(cond: bool, msg: String) -> void:
 		failed += 1
 		failures.append("[%s] %s" % [current, msg])
 
-## A quiet shift for unit tests: no automatic arrivals, no drain unless asked.
+## A quiet shift for unit tests: no automatic arrivals, giants don't attack unless asked.
 func quiet(opts: Dictionary = {}):
 	var o := {"kind": "battle", "floor": 1, "seed": 5, "manual_spawn": true, "hp": 50, "max_hp": 50}
 	for k in opts.keys():
 		o[k] = opts[k]
-	return Shift.new(o)
+	var sh = Shift.new(o)
+	sh.attacks_on = false
+	return sh
 
 func types(sh) -> Array:
 	var out := []
@@ -57,422 +60,485 @@ func types(sh) -> Array:
 		out.append(e["type"])
 	return out
 
+func run(sh, secs: float) -> void:
+	var t := 0.0
+	while t < secs and sh.phase == "play":
+		sh.tick(1.0 / 60.0)
+		t += 1.0 / 60.0
+
+## Put the player just left of a weak point, flying right at `v` px/s through it.
+func fly_through(sh, g: Dictionary, p: Dictionary, v: float) -> void:
+	var wp: Vector2 = sh.point_pos(g, p)
+	sh.pos = wp - Vector2(40, 0)
+	sh.vel = Vector2(v, 0)
+	sh.tick(Shift.STEP * 6.0)
+
+func first_alive(g: Dictionary) -> Dictionary:
+	for p in g["points"]:
+		if p["alive"]:
+			return p
+	return {}
+
 func test_data_integrity() -> void:
-	for id in Desk.TOOLS.keys():
-		var t: Dictionary = Desk.TOOLS[id]
-		check(PixelArt.ICONS.has(t["icon"]) or PixelArt.has_sprite(t["icon"]), "tool icon exists " + id)
-		check(t["cd"].size() == 3, "tool has 3 cooldown levels " + id)
-		check(t.has("name_en") and t.has("desc_en"), "tool translated " + id)
-	check(Desk.TOOL_ORDER.size() == Desk.TOOLS.size(), "tool order covers all tools")
 	for id in Desk.CUSTOMERS.keys():
 		var c: Dictionary = Desk.CUSTOMERS[id]
-		check(PixelArt.has_sprite(c["sprite"]), "customer sprite exists " + id)
-		check(int(c["needs"][0]) <= int(c["needs"][1]), "needs range ok " + id)
-		check(c.has("name_en") and c.has("tip_en"), "customer translated " + id)
+		check(PixelArt.has_sprite(String(c["sprite"])), "giant sprite exists: " + id)
+		check(float(c["h"]) > 100.0 and int(c["points"][0]) <= int(c["points"][1]), "giant numbers sane: " + id)
+		check(c.has("name_en") and c.has("tip_en"), "giant translated: " + id)
 	for id in Desk.PERKS.keys():
 		var p: Dictionary = Desk.PERKS[id]
-		check(PixelArt.ICONS.has(p["icon"]) or PixelArt.has_sprite(p["icon"]), "perk icon exists " + id)
-		check(p["rarity"] in ["starter", "common", "uncommon", "rare"], "perk rarity valid " + id)
-		check(p.has("name_en") and p.has("desc_en"), "perk translated " + id)
+		check(PixelArt.tex(String(p["icon"])) != null, "perk icon: " + id)
+		check(p.has("desc_en") and p["rarity"] in ["common", "uncommon", "rare", "starter"], "perk data: " + id)
 	for id in Desk.RULES.keys():
-		var r: Dictionary = Desk.RULES[id]
-		check(PixelArt.ICONS.has(r["icon"]), "rule icon exists " + id)
-		check(r.has("name_en") and r.has("desc_en"), "rule translated " + id)
-	for tr in Desk.TRACK_KITS.keys():
-		for p in Desk.TRACK_KITS[tr]["perks"]:
-			check(Desk.PERKS.has(p), "kit perk exists %s/%s" % [tr, p])
-		for t in Desk.TRACK_KITS[tr]["tools"].keys():
-			check(Desk.TOOLS.has(t), "kit tool exists %s/%s" % [tr, t])
-		check(not Desk.perks_for_track(tr).is_empty(), "track has perks " + tr)
+		check(PixelArt.tex(String(Desk.RULES[id]["icon"])) != null and Desk.RULES[id].has("desc_en"), "rule data: " + id)
+	for id in Desk.TOOL_ORDER:
+		check(Desk.TOOLS.has(id) and Desk.TOOLS[id].has("desc_en"), "gear data: " + id)
+	check(Desk.tool_val("blade", "slash", 1) > Desk.tool_val("blade", "slash", 3), "blade upgrades lower the threshold")
+	for k in Desk.TRACK_KITS.keys():
+		for p in Desk.TRACK_KITS[k]["perks"]:
+			check(Desk.PERKS.has(p), "kit perk exists " + p)
+		for t in Desk.TRACK_KITS[k]["tools"].keys():
+			check(Desk.TOOLS.has(t), "kit gear exists " + t)
+	for k in Meta.TRACKS.keys():
+		check(Desk.TOOLS.has(Meta.TRACKS[k]["tool"]) and Desk.PERKS.has(Meta.TRACKS[k]["perk"]), "meta track refs valid " + k)
+	for tw in Desk.TWIST_PERKS.values():
+		check(Desk.PERKS.has(tw), "twist perk exists " + tw)
 
-func test_serve_basic() -> void:
+func test_rope() -> void:
 	var sh = quiet()
-	var c: Dictionary = sh.spawn_customer("monday_clone", ["stamp", "form"], 0)
-	check(sh.selected == int(c["uid"]), "first customer auto-selected")
-	check(sh.use_tool("stamp"), "correct tool works")
-	check(c["needs"] == ["form"], "stamp removed from needs")
-	check(sh.served == 0 and sh.score == 0, "not complete yet")
-	sh.use_tool("form")
-	check(sh.served == 1, "served counted")
-	check(sh.score > 0 and sh.pay == 3, "score and pay granted (pay %d)" % sh.pay)
-	check(sh.slots[0] == null, "window freed")
-	check(sh.selected == -1, "selection cleared when empty")
-	check(types(sh).has("complete"), "complete event")
-	# Speed bonus: a fresh customer is worth more than a nearly-angry one.
-	var a = quiet()
-	var ca: Dictionary = a.spawn_customer("monday_clone", ["stamp"], 0)
-	a.use_tool("stamp")
-	var b = quiet()
-	var cb: Dictionary = b.spawn_customer("monday_clone", ["stamp"], 0)
-	cb["patience"] = 0.5
-	b.use_tool("stamp")
-	check(a.score > b.score, "faster service scores more (%d vs %d)" % [a.score, b.score])
+	check(sh.on_ground or sh.pos.y >= sh.GROUND - sh.PR - 1.0, "player starts on the ground")
+	var target: Vector2 = sh.anchors_static[2]
+	check(target.distance_to(sh.pos) <= sh.rope_range() and target.x > sh.pos.x, "a ring ahead is in reach from the start")
+	var c0: float = sh.coffee
+	check(sh.press(target), "press near an anchor hooks it")
+	check(sh.hook >= 0 and types(sh).has("hook"), "hook event")
+	var d0: float = sh.pos.distance_to(target)
+	run(sh, 0.4)
+	check(sh.pos.distance_to(target) < d0 - 50.0, "holding reels you toward the anchor")
+	check(sh.coffee < c0, "holding burns coffee")
+	check(sh.pos.distance_to(target) <= sh.rope_len + 2.0, "rope length respected")
+	sh.release()
+	check(sh.hook < 0 and not sh.holding, "release lets go")
+	var c1: float = sh.coffee
+	run(sh, 1.0)
+	check(sh.coffee > c1, "coffee refills when not reeling")
+	var s2 = quiet()
+	s2.coffee = 0.0
+	s2.zip_cd = 1.0
+	s2.press(s2.anchors_static[2])
+	check(not s2.pulling(), "no reeling without coffee")
+	var s3 = quiet()
+	s3.press(s3.anchors_static[2])
+	check(s3.vel.length() > 300.0 and s3.zip_cd > 0.0, "hook zip impulse")
 
-func test_wrong_tool() -> void:
+func test_anchor_pick() -> void:
+	var s2 = quiet()
+	s2.pos = Vector2(750, 100)
+	s2.anchors_static = [Vector2(1400, 700)]
+	s2.events.clear()
+	check(not s2.press(Vector2(1400, 700)), "anchor out of rope range: miss")
+	check(types(s2).has("miss"), "miss event")
+	var s3 = quiet()
+	var g: Dictionary = s3.spawn_giant("monday_clone", 600.0, 2)
+	var n := 0
+	for a in s3.anchor_list():
+		if int(a["giant"]) == int(g["uid"]):
+			n += 1
+			check(s3.anchor_pos(int(a["id"])) == a["pos"], "giant anchor position lookup")
+	check(n == Desk.GIANT_ANCHORS.size(), "giant has head/shoulder anchors")
+	s3.anchors_static = []
+	s3.pos = Vector2(600.0 - 150.0, s3.GROUND - 200.0)
+	var head := Vector2(600.0, s3.GROUND - 1.02 * float(g["h"]))
+	check(s3.press(head) and s3.hook >= 10000, "can hook a giant")
+	g["x"] = 640.0
+	s3.tick(Shift.STEP)
+	check(s3.hook_pos.x > head.x, "rope follows a walking giant")
+	# Direction fallback: a tap far beyond an anchor still grabs the anchor in that direction.
+	var s4 = quiet()
+	s4.pos = Vector2(400, 500)
+	s4.anchors_static = [Vector2(700, 300)]
+	check(s4.press(Vector2(1300, -100)) and s4.hook == 0, "direction fallback")
+
+func test_cut() -> void:
 	var sh = quiet()
-	var c: Dictionary = sh.spawn_customer("monday_clone", ["stamp", "stamp"], 0)
-	var p0 := float(c["patience"])
-	check(not sh.use_tool("form"), "wrong tool returns false")
-	check(float(c["patience"]) < p0, "mistake costs patience")
-	check(sh.mistakes == 1, "mistake counted")
-	check(sh.glitch >= Shift.GLITCH_MISTAKE, "mistake raises glitch")
-	check(types(sh).has("wrong"), "wrong event")
+	var g: Dictionary = sh.spawn_giant("monday_clone", 700.0, 2)
+	g["speed"] = 0.0
+	var p = first_alive(g)
+	sh.events.clear()
+	fly_through(sh, g, p, 900.0)
+	check(not p["alive"], "fast fly-through cuts the weak point")
+	check(types(sh).has("cut") and sh.score > 0, "cut scores")
+	check(sh.combo == 1, "cut starts a combo")
+	var p2 = first_alive(g)
+	sh.events.clear()
+	fly_through(sh, g, p2, 900.0)
+	check(sh.find(int(g["uid"])) == null, "last weak point resolves the giant")
+	check(types(sh).has("resolve") and sh.served == 1 and sh.pay > 0, "resolve: served + pay")
+	check(sh.best_customer > 0, "best giant tracked")
+
+func test_slow() -> void:
+	var sh = quiet()
+	var g: Dictionary = sh.spawn_giant("monday_clone", 700.0, 1)
+	var p = first_alive(g)
+	sh.events.clear()
+	fly_through(sh, g, p, 200.0)
+	check(p["alive"], "slow fly-through does not cut")
+	check(types(sh).has("slow"), "slow feedback")
+	check(sh.combo == 0, "no combo from a slow pass")
+
+func test_ordered() -> void:
+	var sh = quiet()
+	var g: Dictionary = sh.spawn_giant("courier", 800.0)
+	check(g["ordered"] and g["points"].size() == 5, "courier: 5 ordered weak points")
+	var second: Dictionary = {}
+	for p in g["points"]:
+		if int(p["order"]) == 2:
+			second = p
+	sh.events.clear()
+	fly_through(sh, g, second, 900.0)
+	check(second["alive"] and types(sh).has("order"), "wrong order is refused")
+	var first = sh.next_ordered(g)
+	check(int(first["order"]) == 1, "next ordered = #1")
+	fly_through(sh, g, first, 900.0)
+	check(not first["alive"], "#1 cuts")
+	check(int(sh.next_ordered(g)["order"]) == 2, "then #2 is next")
+	for i in 4:
+		var nx = sh.next_ordered(g)
+		nx["cd"] = 0.0
+		fly_through(sh, g, nx, 900.0)
+	check(sh.find(int(g["uid"])) == null and sh.served == 2, "VIP resolved counts 2")
+
+func test_armored() -> void:
+	var sh = quiet()
+	var g: Dictionary = sh.spawn_giant("shredder", 800.0, 1)
+	var p = first_alive(g)
+	check(p["armored"] and int(p["hp"]) == 2, "shredder points armored hp2")
+	var need: float = sh.slash_speed()
+	sh.events.clear()
+	fly_through(sh, g, p, need * 1.1)
+	check(int(p["hp"]) == 2 and types(sh).has("slow"), "armor needs extra speed")
+	p["cd"] = 0.0
+	fly_through(sh, g, p, need * 1.4)
+	check(int(p["hp"]) == 1 and p["alive"], "first cut chips armor")
+	p["cd"] = 0.0
+	fly_through(sh, g, p, need * 1.4)
+	check(sh.find(int(g["uid"])) == null, "second cut breaks it")
 
 func test_combo() -> void:
 	var sh = quiet()
-	for i in 4:
-		sh.spawn_customer("monday_clone", ["stamp"], 0)
-		sh.use_tool("stamp")
-	check(sh.combo == 4, "combo counts customers (%d)" % sh.combo)
-	check(is_equal_approx(sh.combo_mult(), 2.0), "combo mult 1 + 0.25×4")
-	sh.tick(Shift.COMBO_WINDOW + 0.1)
-	check(sh.combo == 0, "combo breaks when idle")
-	check(types(sh).has("combo_break"), "combo_break event")
-	var s2 = quiet()
+	var g: Dictionary = sh.spawn_giant("monday_clone", 800.0, 4)
+	g["speed"] = 0.0
 	for i in 3:
-		s2.spawn_customer("monday_clone", ["stamp"], 0)
-		s2.use_tool("stamp")
-	s2.spawn_customer("monday_clone", ["stamp"], 0)
-	s2.use_tool("form")
-	check(s2.combo == 0, "mistake breaks combo")
-	var s3 = quiet({"perks": ["combo_badge"]})
-	for i in 4:
-		s3.spawn_customer("monday_clone", ["stamp"], 0)
-		s3.use_tool("stamp")
-	check(is_equal_approx(s3.combo_mult(), 2.6), "combo badge +0.4 per customer")
-	var s4 = quiet()
-	s4.combo = 999
-	check(s4.combo_mult() <= Shift.MAX_MULT, "combo mult capped")
-
-func test_ordered_vip() -> void:
-	var sh = quiet({"kind": "elite"})
-	var c: Dictionary = sh.spawn_customer("courier", ["form", "stamp", "coffee"], 0)
-	check(c["ordered"] and c["vip"], "courier is ordered VIP")
-	check(not sh.accepts(c, "stamp"), "out-of-order need not accepted")
-	sh.use_tool("stamp")
-	check(sh.mistakes == 1 and c["needs"].size() == 3, "out of order = mistake")
-	sh.use_tool("form")
-	sh.use_tool("stamp")
-	sh.cooldown["coffee"] = 0.0
-	sh.use_tool("coffee")
-	check(sh.served == 3, "VIP counts as 3 customers (%d)" % sh.served)
-	check(sh.pay == 10, "VIP pays 10")
-	var s2 = quiet({"kind": "elite"})
-	var v: Dictionary = s2.spawn_customer("courier", ["form"], 0)
-	s2.use_tool("transfer")
-	check(s2.find(int(v["uid"])) != null, "VIPs cannot be transferred")
-
-func test_utility_tools() -> void:
-	var sh = quiet()
-	var c: Dictionary = sh.spawn_customer("monday_clone", ["stamp"], 0)
-	var o: Dictionary = sh.spawn_customer("monday_clone", ["form"], 1)
-	c["patience"] = 2.0
-	o["patience"] = 2.0
-	check(sh.use_tool("coffee"), "coffee on non-coffee customer is not a mistake")
-	check(float(c["patience"]) > 2.0 and sh.mistakes == 0, "coffee restores patience")
-	check(sh.cooldown["coffee"] > 0.0, "coffee cools down")
-	check(not sh.use_tool("coffee"), "cannot use while cooling")
-	check(types(sh).has("cooling"), "cooling event")
-	sh.use_tool("apology")
-	check(float(o["patience"]) > 2.0, "apology calms the others")
-	sh.use_tool("transfer")
-	check(sh.find(int(c["uid"])) == null and sh.served == 0, "transfer sends away without score")
-	check(sh.hp == 50, "transfer costs no sanity")
-	var s2 = quiet({"perks": ["coffee_machine"]})
-	check(is_equal_approx(s2.cd_max("coffee"), 2.0), "coffee machine halves cooldown")
-	var s3 = quiet({"tools": {"coffee": 3}})
-	check(s3.cd_max("coffee") < sh.cd_max("coffee"), "upgrades shorten cooldowns")
-	var s4 = quiet({"tools": {"stamp": 2}})
-	var c4: Dictionary = s4.spawn_customer("monday_clone", ["stamp", "form", "stamp", "stamp"], 0)
-	s4.use_tool("stamp")
-	check(c4["needs"] == ["form", "stamp"], "Lv2 stamp handles 2 at once")
-
-func test_jam_reboot() -> void:
-	var sh = quiet()
-	sh.jammed["stamp"] = 4.0
-	sh.spawn_customer("monday_clone", ["stamp"], 0)
-	check(not sh.use_tool("stamp"), "jammed tool does nothing")
-	check(types(sh).has("jammed"), "jammed event")
-	sh.glitch = 50.0
-	sh.use_tool("reboot")
-	check(sh.jammed["stamp"] <= 0.0, "reboot unjams")
-	check(sh.glitch <= 40.0, "reboot lowers glitch")
-	var s2 = quiet({"manual_spawn": false, "floor": 3, "seed": 1})
-	var saw_jam := false
-	for i in 4000:
-		s2.tick(0.05)
-		for e in s2.events:
-			if e["type"] == "jam":
-				saw_jam = true
-		s2.events.clear()
-		for j in s2.slots.size():
-			s2.slots[j] = null
-		if saw_jam or s2.phase != "play":
-			break
-	check(saw_jam, "printers jam tools on arrival")
-
-func test_glitch_tiers() -> void:
-	var sh = quiet()
-	var order0: Array = sh.tool_order.duplicate()
-	sh._add_glitch(31.0)
-	check(sh.glitch_tier == 1, "tier 1 at 30")
-	check(types(sh).has("shuffle"), "tier change shuffles buttons")
-	check(sh.tool_order.size() == order0.size(), "shuffle keeps all tools")
-	sh._add_glitch(30.0)
-	check(is_equal_approx(sh.glitch_mult(), 1.5), "x1.5 at 60")
-	sh._add_glitch(30.0)
-	check(is_equal_approx(sh.glitch_mult(), 2.0), "x2 at 90")
+		fly_through(sh, g, first_alive(g), 900.0)
+	check(sh.combo == 3 and sh.max_combo == 3, "combo counts cuts")
+	check(is_equal_approx(sh.combo_mult(), 1.0 + 0.15 * 3), "combo multiplier")
 	sh.events.clear()
+	sh.pos = Vector2(300, sh.GROUND - sh.PR)
+	sh.vel = Vector2.ZERO
+	run(sh, Shift.COMBO_WINDOW + 0.2)
+	check(sh.combo == 0 and types(sh).has("combo_break"), "combo expires when you stop cutting")
+
+func test_attacks() -> void:
+	var sh = quiet()
+	sh.attacks_on = true
+	var g: Dictionary = sh.spawn_giant("monday_clone", 600.0, 2)
+	g["speed"] = 0.0
+	sh.pos = Vector2(600.0, sh.GROUND - 120.0)
+	sh.vel = Vector2.ZERO
+	sh.hp = 40
+	g["attack_t"] = 0.0
+	sh.events.clear()
+	sh.tick(Shift.STEP * 2.0)
+	check(float(g["tele"]) > 0.0 and types(sh).has("warn"), "giant telegraphs a swat when you're close")
+	var zc: Vector2 = Vector2(float(g["x"]), sh.GROUND) + Vector2(g["zone"])
+	check(sh.pos.distance_to(zc) < float(g["zone_r"]), "zone is placed where you are")
+	var t := 0.0
+	while t < 1.4:
+		sh.pos = Vector2(600.0, sh.GROUND - 120.0)
+		sh.vel = Vector2.ZERO
+		sh.tick(1.0 / 60.0)
+		t += 1.0 / 60.0
+	check(sh.hp < 40 and sh.mistakes == 1, "standing in the red zone hurts")
+	check(sh.glitch >= Shift.GLITCH_HIT, "getting hit raises glitch")
+	check(sh.invuln > 0.0, "brief invulnerability after a hit")
+	var s2 = quiet()
+	s2.attacks_on = true
+	var g2: Dictionary = s2.spawn_giant("monday_clone", 600.0, 2)
+	g2["speed"] = 0.0
+	s2.pos = Vector2(600.0, s2.GROUND - 120.0)
+	g2["attack_t"] = 0.0
+	s2.tick(Shift.STEP * 2.0)
+	s2.pos = Vector2(200.0, s2.GROUND - s2.PR)
+	s2.vel = Vector2.ZERO
+	run(s2, 1.3)
+	check(s2.hp == 50 and s2.mistakes == 0, "dodging the zone avoids damage")
+	var s3 = quiet({"perks": ["undo_sticker"]})
+	s3._hit_player(null, false, s3.pos + Vector2(10, 0))
+	check(s3.hp == 50 and types(s3).has("forgiven"), "undo sticker forgives the first hit")
+	s3.invuln = 0.0
+	s3._hit_player(null, false, s3.pos + Vector2(10, 0))
+	check(s3.hp < 50, "second hit counts")
+	var s4 = quiet({"tools": {"suit": 3}})
+	s4._hit_player(null, false, s4.pos)
+	var s5 = quiet()
+	s5._hit_player(null, false, s5.pos)
+	check(50 - s4.hp < 50 - s5.hp, "stress suit lowers damage")
+	var s6 = quiet()
+	s6.press(s6.anchors_static[2])
+	s6._hit_player(null, true, s6.pos)
+	check(s6.hook < 0, "hit cuts the rope")
+
+func test_stomp() -> void:
+	var sh = quiet()
+	var g: Dictionary = sh.spawn_giant("monday_clone", sh.BASE_X + 120.0, 2)
+	sh.events.clear()
+	run(sh, 2.0)
+	check(sh.find(int(g["uid"])) == null and types(sh).has("stomp"), "giant reaching the Center stomps")
+	check(sh.hp < 50 and sh.angry == 1, "stomp costs sanity")
+	var s2 = quiet({"perks": ["headphones"]})
+	s2.spawn_giant("monday_clone", s2.BASE_X + 120.0, 2)
+	run(s2, 2.0)
+	check(50 - s2.hp < 50 - sh.hp, "headphones halve stomps")
+
+func test_glitch_rewrite() -> void:
+	var sh = quiet()
+	sh.events.clear()
+	sh._add_glitch(31.0)
+	check(sh.glitch_tier == 1 and types(sh).has("glitch_tier"), "tier 1 at 30")
+	sh._add_glitch(30.0)
+	check(sh.glitch_tier == 2 and is_equal_approx(sh.glitch_mult(), 1.5), "tier 2 score ×1.5")
+	sh._add_glitch(30.0)
+	check(sh.glitch_tier == 3 and is_equal_approx(sh.glitch_mult(), 2.0), "tier 3 ×2")
 	sh._add_glitch(20.0)
-	sh.tick(0.01)
-	check(sh.phase == "rewrite", "rewrite at 100")
-	check(sh.rewrite_choices.size() == 3, "3 rewrite choices")
+	sh.tick(Shift.STEP)
+	check(sh.phase == "rewrite" and sh.rewrite_choices.size() == 3, "100 glitch opens a rewrite")
 	var t0: float = sh.t
 	sh.tick(1.0)
-	check(sh.t == t0, "time stops during rewrite")
+	check(is_equal_approx(sh.t, t0), "time stops during the rewrite")
 	sh.choose_rewrite(sh.rewrite_choices[0])
-	check(sh.phase == "play" and sh.rewrites_left == 0, "rewrite consumed")
-	check(sh.glitch == Shift.GLITCH_AFTER_REWRITE, "glitch resets after rewrite")
+	check(sh.phase == "play" and sh.rewrites_left == 0 and sh.glitch == Shift.GLITCH_AFTER_REWRITE, "choosing resumes")
 	sh._add_glitch(100.0)
-	sh.tick(0.01)
-	check(sh.phase == "play", "no second rewrite without the manual")
+	sh.tick(Shift.STEP)
+	check(sh.phase == "play", "no rewrites left = no more rewrites")
 	var s2 = quiet({"perks": ["rewrite_manual"]})
 	s2._add_glitch(100.0)
-	s2.tick(0.01)
-	check(s2.rewrite_choices.size() == 4, "manual gives 4 choices")
+	s2.tick(Shift.STEP)
+	check(s2.rewrite_choices.size() == 4 and s2.rewrites_left == 2, "manual: +1 choice, +1 rewrite")
+	var s3 = quiet()
+	s3._add_glitch(40.0)
+	var gs := {}
+	for i in 30:
+		s3.t = i * 0.3
+		gs[snappedf(s3.gravity(), 1.0)] = true
+	check(gs.size() > 5, "gravity wobbles while glitched")
 
-func test_rewrite_rules() -> void:
-	for rid in Desk.RULES.keys():
-		var sh = quiet()
-		var c: Dictionary = sh.spawn_customer("monday_clone", ["form", "coffee"], 0)
-		sh.spawn_customer("monday_clone", ["stamp"], 1)
-		c["patience"] = 3.0
-		sh.force_rewrite([rid])
-		sh.choose_rewrite(rid)
-		check(sh.phase == "play", "rule %s resumes play" % rid)
-		match rid:
-			"freeze":
-				var p := float(c["patience"])
-				sh.tick(2.0)
-				check(float(c["patience"]) == p, "freeze stops patience")
-			"wild_stamp":
-				check(sh.use_tool("stamp") and c["needs"].size() == 1, "wild stamp answers any need")
-			"double_pay":
-				check(sh.glitch_mult() >= 2.0, "double pay doubles score mult")
-			"calm":
-				check(float(c["patience"]) == float(c["max_patience"]), "calm refills patience")
-			"auto_reply":
-				sh.drain_scale = 0.0
-				sh.tick(3.0)
-				check(c["needs"].size() < 2 or sh.find(int(c["uid"])) == null, "auto-reply serves needs")
-			"mass_resolve":
-				check(sh.served == 2 and sh.customers().is_empty(), "mass resolution clears the counter")
+func _rule_shift(rule: String):
+	var sh = quiet()
+	sh.force_rewrite([rule])
+	sh.choose_rewrite(rule)
+	return sh
+
+func test_rules() -> void:
+	var sh = _rule_shift("freeze")
+	var g: Dictionary = sh.spawn_giant("monday_clone", 900.0, 2)
+	run(sh, 2.0)
+	check(is_equal_approx(float(g["x"]), 900.0), "time stop freezes giants")
+	run(sh, 7.0)
+	check(not sh.rules.has("freeze"), "time stop ends")
+	var s2 = _rule_shift("low_gravity")
+	check(s2.gravity() < Shift.GRAV * 0.5, "low gravity")
+	var s3 = _rule_shift("double_pay")
+	check(is_equal_approx(s3.glitch_mult(), 2.0), "double pay")
+	var s4 = _rule_shift("free_coffee")
+	s4.press(s4.anchors_static[2])
+	var c0: float = s4.coffee
+	run(s4, 0.5)
+	check(is_equal_approx(s4.coffee, c0) and s4.slash_speed() < Desk.tool_val("blade", "slash", 1), "free coffee: no drain, lower threshold")
+	var s5 = _rule_shift("auto_reply")
+	var g5: Dictionary = s5.spawn_giant("monday_clone", 900.0, 3)
+	g5["speed"] = 0.0
+	s5.events.clear()
+	run(s5, 3.5)
+	check(types(s5).has("auto"), "auto-reply cuts weak points")
+	var s6 = quiet()
+	var g6: Dictionary = s6.spawn_giant("monday_clone", 900.0, 3)
+	s6.force_rewrite(["mass_resolve"])
+	s6.choose_rewrite("mass_resolve")
+	check(s6.alive_points(g6) == 1, "mass resolution removes 2 weak points")
 
 func test_perks() -> void:
-	var s1 = quiet({"perks": ["stamp_ink"]})
-	var c1: Dictionary = s1.spawn_customer("monday_clone", ["stamp", "stamp", "stamp"], 0)
-	s1.use_tool("stamp")
-	check(s1.served == 1, "stamp ink stamps all at once")
-	var a = quiet()
-	var ca: Dictionary = a.spawn_customer("monday_clone", ["stamp"], 0)
-	a.drain_scale = 1.0
-	var z = quiet({"perks": ["zen_plant"]})
-	var cz: Dictionary = z.spawn_customer("monday_clone", ["stamp"], 0)
-	a.tick(2.0)
-	z.tick(2.0)
-	check(float(cz["patience"]) > float(ca["patience"]), "zen plant slows patience loss")
-	var u = quiet({"perks": ["undo_sticker"]})
-	u.spawn_customer("monday_clone", ["stamp", "stamp"], 0)
-	u.use_tool("form")
-	check(u.mistakes == 0, "undo sticker forgives the first mistake")
-	u.use_tool("form")
-	check(u.mistakes == 1, "only the first")
-	var h = quiet({"perks": ["headphones"]})
-	var ch: Dictionary = h.spawn_customer("monday_clone", ["stamp"], 0)
-	ch["patience"] = 0.01
-	h.tick(0.1)
-	var n = quiet()
-	var cn: Dictionary = n.spawn_customer("monday_clone", ["stamp"], 0)
-	cn["patience"] = 0.01
-	n.tick(0.1)
-	check(h.stress < n.stress, "headphones halve stress")
-	var g = quiet({"perks": ["glitch_crystal"]})
-	check(g.glitch >= 40.0, "glitch crystal starts at 40")
-	var oc = quiet({"perks": ["overclock_chip"]})
-	oc.spawn_customer("monday_clone", ["stamp"], 0)
-	oc.use_tool("form")
-	check(oc.glitch < 1.0, "overclock: mistakes add no glitch")
-	var au = quiet({"perks": ["auto_stamper"]})
-	var cau: Dictionary = au.spawn_customer("monday_clone", ["stamp", "form"], 0)
-	au.drain_scale = 0.0
-	au.tick(6.1)
-	check(cau["needs"] == ["form"], "auto-stamper stamps")
-	var ih = quiet({"perks": ["intern_helper"]})
-	var cih: Dictionary = ih.spawn_customer("monday_clone", ["coffee", "form"], 0)
-	ih.drain_scale = 0.0
-	ih.tick(8.1)
-	check(cih["needs"].size() == 1, "intern helper answers a need")
-	var lc = quiet({"perks": ["lucky_cat"]})
-	lc.spawn_customer("monday_clone", ["stamp"], 0)
-	lc.use_tool("stamp")
-	check(lc.pay == 5, "lucky cat +2 pay")
-	var sm = quiet({"perks": ["smile"], "hp": 40})
-	sm.spawn_customer("monday_clone", ["stamp"], 0)
-	sm.use_tool("stamp")
-	check(sm.hp == 41, "smile heals 1")
-	check(quiet({"perks": ["extra_window"]}).windows == 4, "extra window = 4 windows")
-	check(quiet({"perks": ["overtime_clock"]}).duration == 70.0, "overtime clock +10 s")
-	var ed = quiet({"perks": ["energy_drink"]})
-	check(ed.hp == 46 and ed.cd_max("coffee") < quiet().cd_max("coffee"), "energy drink: faster tools, -4 sanity")
-	var sf = quiet({"perks": ["speed_folder"]})
-	sf.spawn_customer("monday_clone", ["stamp"], 0)
-	sf.use_tool("stamp")
 	var base = quiet()
-	base.spawn_customer("monday_clone", ["stamp"], 0)
-	base.use_tool("stamp")
-	check(sf.score > base.score, "speed folder boosts fast service")
-	var vc = quiet({"perks": ["vip_card"], "kind": "elite"})
-	var cv: Dictionary = vc.spawn_customer("courier", ["stamp"], 0)
-	check(float(cv["max_patience"]) > float(Desk.CUSTOMERS["courier"]["patience"]), "vip card adds patience")
+	var g0: Dictionary = base.spawn_giant("monday_clone", 900.0, 2)
+	var zen = quiet({"perks": ["zen_plant"]})
+	var g1: Dictionary = zen.spawn_giant("monday_clone", 900.0, 2)
+	check(is_equal_approx(zen._walk_speed(g1), base._walk_speed(g0) * 0.8), "zen plant slows giants")
+	check(is_equal_approx(quiet({"perks": ["long_rope"]}).rope_range(), base.rope_range() * 1.25), "retractable badge range")
+	check(quiet({"perks": ["energy_drink"]}).hp == 46, "energy drink costs 4 sanity")
+	check(quiet({"perks": ["glitch_crystal"]}).glitch == 40.0, "glitch crystal starts at 40")
+	check(quiet({"perks": ["overtime_clock"]}).duration == base.duration + 10.0, "overtime clock")
+	var cb = quiet({"perks": ["combo_badge"]})
+	cb.combo = 4
+	check(is_equal_approx(cb.combo_mult(), 2.0), "combo badge")
+	var a = quiet()
+	var b = quiet({"perks": ["coffee_machine"]})
+	a.coffee = 0.0
+	b.coffee = 0.0
+	run(a, 1.0)
+	run(b, 1.0)
+	check(b.coffee > a.coffee * 1.8, "coffee machine doubles refill")
+	var e = quiet({"perks": ["energy_drink"]})
+	var n = quiet()
+	e.press(e.anchors_static[2])
+	n.press(n.anchors_static[2])
+	run(e, 0.5)
+	run(n, 0.5)
+	check(e.coffee > n.coffee, "energy drink burns less coffee")
+	var au = quiet({"perks": ["auto_stamper"]})
+	var ga: Dictionary = au.spawn_giant("monday_clone", 900.0, 3)
+	ga["speed"] = 0.0
+	au.events.clear()
+	run(au, 8.5)
+	check(types(au).has("auto") and au.alive_points(ga) == 2, "auto-stamper cuts every 8 s")
+	var si = quiet({"perks": ["stamp_ink"]})
+	var gs: Dictionary = si.spawn_giant("shredder", 900.0, 1)
+	fly_through(si, gs, first_alive(gs), si.slash_speed() * 1.7)
+	check(si.find(int(gs["uid"])) == null, "extra ink crit breaks armor in one cut")
+	var sm = quiet({"perks": ["smile", "lucky_cat"]})
+	sm.hp = 40
+	var gm: Dictionary = sm.spawn_giant("monday_clone", 900.0, 1)
+	fly_through(sm, gm, first_alive(gm), 900.0)
+	check(sm.hp == 41 and sm.pay == 6, "smile heals, lucky cat pays")
+	var sf = quiet({"perks": ["speed_folder"]})
+	var nf = quiet()
+	var gf: Dictionary = sf.spawn_giant("monday_clone", 900.0, 2)
+	var gn: Dictionary = nf.spawn_giant("monday_clone", 900.0, 2)
+	fly_through(sf, gf, first_alive(gf), 1300.0)
+	fly_through(nf, gn, first_alive(gn), 1300.0)
+	check(sf.score > nf.score, "speed folder bonus")
+	var ih = quiet({"perks": ["intern_helper"]})
+	ih.attacks_on = true
+	var gi: Dictionary = ih.spawn_giant("monday_clone", 600.0, 2)
+	gi["speed"] = 0.0
+	ih.pos = Vector2(600.0, ih.GROUND - 120.0)
+	gi["attack_t"] = 0.0
+	ih.tick(Shift.STEP * 2.0)
+	check(float(gi["tele_max"]) >= 1.45, "intern helper lengthens warnings")
+	var vc = quiet({"perks": ["vip_card"]})
+	var gv: Dictionary = vc.spawn_giant("courier", 900.0)
+	var gb: Dictionary = base.spawn_giant("courier", 900.0)
+	check(vc._walk_speed(gv) < base._walk_speed(gb), "vip card slows VIPs")
+
+func test_specials() -> void:
+	var sh = quiet()
+	var gi: Dictionary = sh.spawn_giant("intern", 1200.0, 2)
+	gi["speed"] = 0.0
+	run(sh, 6.5)
+	check(sh.alive_points(gi) == 3, "intern grows a weak point")
+	var s2 = quiet()
+	s2.attacks_on = true
+	var gp: Dictionary = s2.spawn_giant("printer", 900.0, 2)
+	gp["speed"] = 0.0
+	s2.pos = Vector2(600, s2.GROUND - s2.PR)
+	s2.events.clear()
+	var seen_t := {}
+	var t := 0.0
+	while t < 4.0:
+		s2.tick(1.0 / 60.0)
+		t += 1.0 / 60.0
+		for ev in s2.events:
+			seen_t[ev["type"]] = true
+		s2.events.clear()
+	check(seen_t.has("aim") and seen_t.has("shoot"), "printer aims and fires")
+	var s3 = quiet()
+	var gy: Dictionary = s3.spawn_giant("yesterday", 900.0, 2)
+	var p = gy["points"][0]
+	var seen := {}
+	for i in 40:
+		gy["age"] = i * 0.1
+		seen[s3.point_visible(gy, p)] = true
+	check(seen.size() == 2, "yesterday's weak points blink")
+	var s4 = quiet()
+	var gl: Dictionary = s4.spawn_giant("late_notice", 900.0)
+	var gm: Dictionary = s4.spawn_giant("monday_clone", 900.0)
+	check(s4._walk_speed(gl) > s4._walk_speed(gm) * 1.5, "late notice walks fast")
 
 func test_boss() -> void:
-	var sh = quiet({"kind": "boss", "manual_spawn": false, "seed": 3})
-	sh.drain_scale = 0.0
-	var boss = null
-	for i in 200:
-		sh.tick(0.05)
-		for c in sh.customers():
-			if c["boss"]:
-				boss = c
-		if boss != null:
-			break
-	check(boss != null, "boss arrives")
-	if boss == null:
-		return
-	var stages := 0
+	var sh = quiet({"kind": "boss"})
+	var b: Dictionary = sh.spawn_giant("eternal_monday", 1200.0)
+	check(b["boss"] and int(b["stages"]) == 3, "boss has 3 stages")
+	sh.events.clear()
 	var guard := 0
-	while sh.phase == "play" and guard < 200:
+	while sh.find(int(b["uid"])) != null and guard < 60:
 		guard += 1
-		var b2 = sh.find(int(boss["uid"]))
-		if b2 == null:
-			break
-		var need: String = b2["needs"][0]
-		sh.cooldown[need] = 0.0
-		sh.jammed[need] = 0.0
-		sh.use_tool(need, int(boss["uid"]))
-		for e in sh.events:
-			if e["type"] == "stage":
-				stages += 1
-		sh.events.clear()
-		sh.tick(0.01)
-	check(stages == 2, "boss has 3 stages (%d transitions)" % stages)
-	check(sh.boss_defeated and sh.phase == "done", "boss defeat ends the shift")
-	check(sh.result["why"] == "boss" and int(sh.result["time_bonus"]) > 0, "time bonus for early win")
-	check(sh.stars() >= 1, "boss win gives a star")
+		sh._auto_cut(b, "test")
+	check(types(sh).count("stage") == 2, "boss goes through stages")
+	check(sh.boss_defeated, "boss defeated after stage 3")
+	check(sh.giants.size() >= 4, "each stage summons clones")
+	sh.tick(Shift.STEP)
+	check(sh.phase == "done" and sh.result["why"] == "boss", "boss win ends the shift")
+	check(int(sh.result["time_bonus"]) > 0, "early boss win = time bonus")
 	var s2 = quiet({"kind": "boss"})
-	var b3: Dictionary = s2.spawn_customer("eternal_monday", [], 0)
-	b3["patience"] = 0.01
-	s2.tick(0.1)
-	check(s2.find(int(b3["uid"])) != null, "angry boss stays")
-	check(s2.stress > 0, "angry boss costs sanity")
+	var b2: Dictionary = s2.spawn_giant("eternal_monday", s2.BASE_X + 170.0)
+	run(s2, 0.5)
+	check(s2.find(int(b2["uid"])) != null and s2.hp <= 30 and float(b2["x"]) > 500.0, "boss stomp pushes it back")
 
 func test_quota_stars() -> void:
 	var sh = quiet()
-	check(sh.stars() == 0, "no stars before quota")
 	sh.served = sh.quota_n
-	check(sh.stars() == 1, "1 star at quota")
-	sh.score = int(sh.star_targets()[0])
-	check(sh.stars() == 2, "2 stars")
-	sh.score = int(sh.star_targets()[1])
-	check(sh.stars() == 3, "3 stars")
+	sh.score = 0
+	check(sh.stars() == 1, "quota met = 1 star")
+	sh.score = sh.star_targets()[1]
+	check(sh.stars() == 3, "high score = 3 stars")
 	var s2 = quiet()
 	s2.served = s2.quota_n - 2
 	s2.t = s2.duration
-	s2.tick(0.01)
-	check(s2.phase == "done" and not s2.result["met"], "shift ends at time")
-	check(int(s2.result["missing"]) == 2 and s2.stress == 8, "missing quota costs 4 sanity each")
-	check(quiet({"overtime": true}).quota_n == quiet().quota_n + 1, "overtime +1 quota")
-
-func test_angry() -> void:
-	var sh = quiet()
-	var c: Dictionary = sh.spawn_customer("monday_clone", ["stamp"], 0)
-	sh.combo = 5
-	c["patience"] = 0.05
-	sh.tick(0.1)
-	check(sh.slots[0] == null, "angry customer leaves")
-	check(sh.angry == 1 and sh.stress > 0 and sh.hp < 50, "costs sanity")
-	check(sh.combo == 0, "breaks combo")
-	var s2 = quiet({"hp": 3})
-	var c2: Dictionary = s2.spawn_customer("monday_clone", ["stamp"], 0)
-	c2["patience"] = 0.05
-	s2.tick(0.1)
-	check(s2.phase == "done" and s2.result["why"] == "fired", "sanity 0 ends the shift")
-
-func test_specials() -> void:
-	var sh = quiet({"floor": 4})
-	var sc: Dictionary = sh.spawn_customer("shredder", ["stamp", "form", "coffee"], 0)
-	sh.use_tool("stamp")
-	sh.use_tool("form")
-	check(sc["needs"] == ["coffee"], "progress before shred")
-	sh.use_tool("apology")   # utility: not a mistake
-	check(sc["needs"] == ["coffee"], "utility tools do not shred")
-	sh.use_tool("stamp")
-	check(sc["needs"].size() == 3, "mistake shreds progress")
-	var g = quiet()
-	g.drain_scale = 0.0
-	var ic: Dictionary = g.spawn_customer("intern", ["stamp"], 0)
-	g.tick(5.1)
-	check(ic["needs"].size() == 2 and int(ic["total"]) == 2, "intern adds needs over time")
-	var y = quiet()
-	y._make("monday_clone")
-	var prev: Array = y._last_needs.duplicate()
-	var yc: Dictionary = y._make("yesterday")
-	check(yc["needs"] == prev, "yesterday copies the previous request")
+	s2.tick(Shift.STEP)
+	check(s2.phase == "done" and s2.result["missing"] == 2 and s2.hp == 42, "missed quota costs 4 per giant")
+	var hi = Shift.new({"kind": "battle", "floor": 9})
+	var lo = Shift.new({"kind": "battle", "floor": 1})
+	check(hi.quota_n > lo.quota_n and hi.star_targets()[0] > lo.star_targets()[0], "later floors ask more")
+	check(Shift.new({"kind": "battle", "overtime": true}).quota_n == lo.quota_n + 1, "overtime +1 quota")
 
 func test_determinism() -> void:
-	var a = Shift.new({"kind": "battle", "floor": 4, "seed": 99})
-	var b = Shift.new({"kind": "battle", "floor": 4, "seed": 99})
-	var ra: Dictionary = Bot.play(a, 0.45, 0.06, 3)
-	var rb: Dictionary = Bot.play(b, 0.45, 0.06, 3)
+	var a = Shift.new({"kind": "battle", "floor": 3, "seed": 99, "hp": 999, "max_hp": 999})
+	var b = Shift.new({"kind": "battle", "floor": 3, "seed": 99, "hp": 999, "max_hp": 999})
+	var ra: Dictionary = Bot.play(a, 0.3, 40.0, 5, 0.7)
+	var rb: Dictionary = Bot.play(b, 0.3, 40.0, 5, 0.7)
 	check(JSON.stringify(ra) == JSON.stringify(rb), "same seed + same inputs = same shift")
-	var c = Shift.new({"kind": "battle", "floor": 4, "seed": 100})
-	check(JSON.stringify(Bot.play(c, 0.45, 0.06, 3)) != JSON.stringify(ra), "different seed differs")
+	check(a.anchors_static == b.anchors_static, "same anchors")
 
 func test_fuzz() -> void:
-	var rng = Rng.new(2024)
-	for s in 60:
-		var kinds := ["battle", "elite", "boss"]
-		var perks := Desk.PERKS.keys()
-		var sh = Shift.new({"kind": kinds[s % 3], "floor": 1 + s % 11, "seed": s, "perks": rng.sample(perks, rng.randi_range(0, 6)),
-			"tools": {"stamp": rng.randi_range(1, 3), "coffee": rng.randi_range(1, 3)}, "hp": 999, "max_hp": 999})
+	for s in 24:
+		var kind: String = ["battle", "elite", "boss"][s % 3]
+		var sh = Shift.new({"kind": kind, "floor": 1 + s % 9, "seed": 700 + s, "hp": 60, "max_hp": 60,
+			"perks": Desk.PERKS.keys().slice(s % 6, s % 6 + 5), "tools": {"blade": 1 + s % 3, "rope": 1 + (s / 3) % 3}})
+		var r := Rng.new(s)
 		var guard := 0
-		while sh.phase != "done" and guard < 6000:
+		var ok := true
+		while sh.phase != "done" and guard < 20000:
 			guard += 1
 			if sh.phase == "rewrite":
-				sh.choose_rewrite(rng.pick(sh.rewrite_choices))
-				continue
-			sh.tick(0.05)
-			if rng.chance(0.3):
-				var cs: Array = sh.customers()
-				if not cs.is_empty() and rng.chance(0.3):
-					sh.select(int(rng.pick(cs)["uid"]))
-				sh.use_tool(rng.pick(Desk.TOOL_ORDER))
+				sh.choose_rewrite(sh.rewrite_choices[r.randi_range(0, sh.rewrite_choices.size() - 1)])
+			if r.chance(0.08):
+				sh.press(Vector2(r.randf() * sh.W, r.randf() * sh.GROUND))
+			elif r.chance(0.06):
+				sh.release()
+			sh.tick(1.0 / 30.0)
 			sh.events.clear()
-			for c in sh.customers():
-				check(c["needs"].size() <= 6, "needs bounded")
-				check(float(c["patience"]) <= float(c["max_patience"]) + 0.001, "patience <= max")
-			check(sh.glitch >= 0.0 and sh.glitch <= 100.0, "glitch in range")
+			if sh.pos.x < 0.0 or sh.pos.x > sh.W or sh.pos.y > sh.GROUND or is_nan(sh.pos.x):
+				ok = false
+		check(ok, "player stays in the world (fuzz %d)" % s)
 		check(sh.phase == "done", "fuzz shift %d finishes" % s)
 		check(sh.result.has("stars") and sh.result.has("score"), "result complete %d" % s)
 
-## Reference player (0.5 s per tap, 7% mistakes): shifts should be passable but not trivial.
+## Reference "average" player: shifts should be passable but not trivial.
 func test_bot_shifts() -> void:
 	var met := 0
 	var three := 0
-	var n := 30
+	var n := 24
 	for s in n:
 		var sh = Shift.new({"kind": "battle", "floor": 1 + (s % 6), "seed": 500 + s, "hp": 999, "max_hp": 999})
-		var r: Dictionary = Bot.play(sh, 0.5, 0.07, s)
+		var r: Dictionary = Bot.play(sh, 0.38, 70.0, s, 0.55)
 		if r["met"]:
 			met += 1
 		if int(r["stars"]) >= 3:

@@ -79,7 +79,7 @@ func top_bar(extra_hp: int = -1) -> PanelContainer:
 				Overlays.info(overlay_parent(), Loc.pick(inf, "name"), Loc.pick(inf, "desc"), inf["icon"]))
 			relic_row.add_child(b)
 		hb.add_child(relic_row)
-		hb.add_child(UI.button("Tools" if en else "工具", func(): show_tools(), 16))
+		hb.add_child(UI.button("Gear" if en else "裝備", func(): show_tools(), 16))
 	else:
 		hb.add_child(UI.expand_spacer())
 	hb.add_child(UI.button("II", func(): Game.main.open_settings(), 20))
@@ -92,7 +92,7 @@ func show_tools() -> void:
 	for id in Desk.TOOL_ORDER:
 		var info: Dictionary = Desk.TOOLS[id]
 		lines.append("%s  Lv%d\n%s" % [Loc.pick(info, "name"), int(Game.run.data["tools"].get(id, 1)), Loc.pick(info, "desc")])
-	Overlays.info(overlay_parent(), "Your tools" if Loc.lang == "en" else "你的工具", "\n\n".join(lines), "stamp")
+	Overlays.info(overlay_parent(), "Your gear" if Loc.lang == "en" else "你的裝備", "\n\n".join(lines), "stamp")
 
 ## A wide button for one reward/shop offer: {"type": "perk"|"tool", "id"}.
 func choice_button(c: Dictionary, on_pick: Callable, price: int = -1) -> Button:
@@ -119,7 +119,7 @@ func choice_button(c: Dictionary, on_pick: Callable, price: int = -1) -> Button:
 		icon_id = tinfo["icon"]
 		title = ("Upgrade %s  Lv%d → Lv%d" if en else "升級 %s  Lv%d → Lv%d") % [Loc.pick(tinfo, "name"), lv, mini(3, lv + 1)]
 		desc = Loc.pick(tinfo, "desc")
-		tag = "Tool" if en else "工具"
+		tag = "Gear" if en else "裝備"
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(minf(600.0, Platform.logical_size().x - 32), 96)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -189,7 +189,7 @@ func tool_picker(title: String, on_pick: Callable) -> void:
 			root.queue_free()
 			on_pick.call(tid)))
 	if Game.run.upgradable_tools().is_empty():
-		vb.add_child(UI.label("All tools are maxed!" if Loc.lang == "en" else "所有工具都滿級了！", 20, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		vb.add_child(UI.label("All gear is maxed!" if Loc.lang == "en" else "所有裝備都滿級了！", 20, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 		vb.add_child(UI.button("OK", func():
 			root.queue_free()
 			on_pick.call(""), 22))

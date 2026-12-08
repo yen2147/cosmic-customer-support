@@ -32,7 +32,7 @@ func build() -> void:
 	var rows_total: int = r["map"]["rows"]
 	var en := Loc.lang == "en"
 	gv.add_child(UI.wrap_label("GOAL: reach the top and beat the boss (floor %d / %d)" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1] if en else "目標：爬到最上面，打倒魔王（第 %d / %d 層）" % [mini(int(r["floor"]) + 1, rows_total + 1), rows_total + 1], 18, UI.C_GOLD))
-	gv.add_child(UI.wrap_label("Tap a glowing icon to move. Red X = shift at the counter, ? = random event, cup = rest." if en else "點「發光」的圖示前進。紅叉＝櫃台值班　？＝事件　茶杯＝休息", 16, UI.C_TEXT))
+	gv.add_child(UI.wrap_label("Tap a glowing icon to move. Red X = giant raid, ? = random event, cup = rest." if en else "點「發光」的圖示前進。紅叉＝巨人來襲　？＝事件　茶杯＝休息", 16, UI.C_TEXT))
 	ghb.add_child(gv)
 	vb.add_child(goal)
 

@@ -1,20 +1,19 @@
 extends SceneTree
 ## Run-level balance probe: godot --headless --path . -s res://tools/run_sim.gd
-const RunState = preload("res://src/core/run_state.gd")
-const Bot = preload("res://src/core/desk_bot.gd")
+## Profiles = [think s, tap error px, judgement] for novice / average / skilled players.
 
 func _initialize() -> void:
 	var T = load("res://tests/test_run.gd").new()
 	T.runner = self
-	for prof in [[0.6, 0.10], [0.5, 0.07], [0.42, 0.05]]:
+	var n := int(OS.get_environment("SIM_N")) if OS.get_environment("SIM_N") != "" else 16
+	for prof in [[0.5, 100.0, 0.35], [0.38, 70.0, 0.55], [0.28, 45.0, 0.8]]:
 		var wins := 0
 		var fl := 0
-		var n := 24
 		for s in n:
-			var r: Dictionary = T.sim_run(3000 + s * 7, ["enforce", "negotiate", "exploit", "device"][s % 4], {"think": prof[0], "err": prof[1]})
+			var r: Dictionary = T.sim_run(3000 + s * 7, ["enforce", "negotiate", "exploit", "device"][s % 4], {"think": prof[0], "err": prof[1], "skill": prof[2]})
 			if r["won"]: wins += 1
 			fl += int(r["floor"])
-		print("think %.2f err %.2f: wins %d/%d avg floor %.1f" % [prof[0], prof[1], wins, n, fl / float(n)])
+		print("think %.2f err %3d skill %.2f: wins %d/%d avg floor %.1f" % [prof[0], prof[1], prof[2], wins, n, fl / float(n)])
 	quit()
 
 func check(_c, _m) -> void:

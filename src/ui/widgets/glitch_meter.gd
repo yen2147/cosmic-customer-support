@@ -92,13 +92,13 @@ func _draw() -> void:
 	var nxt := ""
 	var en := Loc.lang == "en"
 	if target < 30:
-		nxt = "Mistakes & time raise it · at 30: buttons shuffle" if en else "失誤和時間會讓它上升 · 到 30：按鈕位置打亂"
+		nxt = "Hits, stomps & time raise it · at 30: gravity wobbles" if en else "被打中、中心被踩、時間會讓它上升 · 到 30：重力不穩"
 	elif target < 60:
-		nxt = "At 60: score ×1.5 (customers get impatient)" if en else "到 60：分數 ×1.5（客戶比較沒耐心）"
+		nxt = "At 60: score ×1.5 (giants walk faster)" if en else "到 60：分數 ×1.5（巨人走更快）"
 	elif target < 90:
 		nxt = "Score ×1.5 · at 90: ×2 · at 100: REWRITE" if en else "分數 ×1.5 中 · 到 90：×2 · 滿 100：改寫規則"
 	elif rewrites < max_rewrites:
-		nxt = "Score ×2 · hit 100 to rewrite a law of the universe!" if en else "分數 ×2 · 滿 100 就能改寫宇宙規則！"
+		nxt = "Score ×2 · hit 100 to rewrite a law of physics!" if en else "分數 ×2 · 滿 100 就能改寫物理法則！"
 	else:
 		nxt = "No rewrites left this shift · score ×2" if en else "本班改寫已用完 · 分數 ×2 中"
 	draw_string(f, Vector2(10, 66), nxt, HORIZONTAL_ALIGNMENT_LEFT, w - 20, 14, UI.C_DIM)

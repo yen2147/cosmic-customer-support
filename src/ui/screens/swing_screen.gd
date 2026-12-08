@@ -1,0 +1,922 @@
+extends "res://src/ui/screens/screen_base.gd"
+## 巨型奧客來襲 — the swing-action shift screen.
+## Layout (both orientations): top bar, HUD, glitch meter, the arena (camera follows you), and a
+## gauge strip (coffee, speed vs. cut threshold, combo). Touch the arena to fire your rope.
+
+const ArenaView = preload("res://src/ui/widgets/arena_view.gd")
+const GlitchMeter = preload("res://src/ui/widgets/glitch_meter.gd")
+const Coach = preload("res://src/ui/widgets/coach.gd")
+const Story = preload("res://src/data/story.gd")
+
+var sh = null
+var arena = null
+var glitch_meter = null
+var fx: Control
+var timer_label: Label
+var score_label: Label
+var quota_label: Label
+var star_bar: Control
+var gauges: Control
+var combo_label: Label
+var rules_row: HBoxContainer
+var hp_label: Label
+var _state := "intro"          # intro | countdown | play | end
+var _count := 0.0
+var _modal: Control = null
+var _last_tier := -1
+var _ended := false
+var _coach = null
+var _tr := -1
+var _tr_wait := 0.0
+
+func build() -> void:
+	sh = Game.shift
+	if sh == null:
+		Game.goto("map")
+		return
+	var boss: bool = sh.kind == "boss"
+	Audio.music("boss" if boss else "battle")
+	var vb := content_root(4)
+	vb.add_child(_top())
+	vb.add_child(_hud_panel())
+	glitch_meter = GlitchMeter.new()
+	glitch_meter.show_hint = not Platform.landscape
+	glitch_meter.max_rewrites = 2 if sh.has("rewrite_manual") else 1
+	glitch_meter.tapped.connect(_explain_glitch)
+	glitch_meter.visible = not Game.training or _tr >= 7 or _tr == -2
+	vb.add_child(_backed(glitch_meter))
+	arena = ArenaView.new()
+	arena.sh = sh
+	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arena.pressed_at.connect(_on_press)
+	arena.released.connect(_on_release)
+	vb.add_child(arena)
+	vb.add_child(_gauge_row())
+	fx = Control.new()
+	UI.full_rect(fx)
+	fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx.z_index = 90
+	add_child(fx)
+	_sync_hud()
+	_last_tier = -1
+	if _coach != null and is_instance_valid(_coach):
+		_coach.queue_free()
+	_coach = null
+	if _state == "play" or _state == "countdown":
+		if Game.training and _tr >= 0:
+			_tr_show.call_deferred()
+		return
+	if sh.phase == "rewrite":
+		_show_rewrite.call_deferred()
+		return
+	if sh.phase == "done":
+		_show_end.call_deferred()
+		return
+	if Game.training:
+		_state = "play"
+		if _tr < 0:
+			_tr = 0
+		_tr_show.call_deferred()
+		return
+	if boss and Game.run != null and not Game.run.data.get("boss_intro_seen", false):
+		Game.run.data["boss_intro_seen"] = true
+		_modal = Overlays.dialogue(overlay_parent(), Story.SCENES["boss_pre"], func():
+			_modal = null
+			_show_intro())
+		return
+	_show_intro.call_deferred()
+
+# ------------------------------------------------------------------ layout
+
+func _top() -> PanelContainer:
+	var p := UI.panel(Color("1a1530"), 3)
+	var sb: StyleBoxFlat = p.get_theme_stylebox("panel")
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	p.add_child(hb)
+	hp_label = UI.label("", 19, UI.C_HP)
+	hb.add_child(hp_label)
+	if Game.run != null and not Game.training:
+		hb.add_child(UI.label("$%d" % int(Game.run.data["gold"]), 19, UI.C_GOLD))
+		hb.add_child(UI.label("F%d" % int(Game.run.data["floor"]), 17, UI.C_DIM))
+	hb.add_child(perk_row(sh.perks))
+	hb.add_child(UI.button("II", func():
+		_on_release()
+		Game.main.open_settings(), 20))
+	return p
+
+func _hud_panel() -> PanelContainer:
+	var p := UI.panel(Color(0.07, 0.06, 0.14, 1.0), 3)
+	var sb: StyleBoxFlat = p.get_theme_stylebox("panel")
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	p.add_child(hb)
+	timer_label = UI.label("1:00", 32, UI.C_TEXT)
+	timer_label.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	timer_label.add_theme_constant_override("outline_size", 6)
+	timer_label.custom_minimum_size = Vector2(84, 0)
+	hb.add_child(timer_label)
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.add_theme_constant_override("separation", 1)
+	score_label = UI.label("", 20, UI.C_GOLD)
+	mid.add_child(score_label)
+	star_bar = Control.new()
+	star_bar.custom_minimum_size = Vector2(0, 14)
+	star_bar.draw.connect(_draw_star_bar.bind(star_bar))
+	mid.add_child(star_bar)
+	hb.add_child(mid)
+	quota_label = UI.label("", 19, UI.C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+	hb.add_child(quota_label)
+	var help := UI.button("？", func():
+		_on_release()
+		_show_help(), 20, Color("3a3456"))
+	help.custom_minimum_size = Vector2(44, 40)
+	hb.add_child(help)
+	return p
+
+func _gauge_row() -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := UI.flat(Color(0.05, 0.04, 0.1, 0.92))
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 2
+	st.content_margin_bottom = 2
+	p.add_theme_stylebox_override("panel", st)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	p.add_child(hb)
+	gauges = Control.new()
+	gauges.custom_minimum_size = Vector2(0, 48)
+	gauges.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gauges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gauges.draw.connect(_draw_gauges.bind(gauges))
+	hb.add_child(gauges)
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(150, 0)
+	right.add_theme_constant_override("separation", 0)
+	combo_label = UI.label("", 24, UI.C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	combo_label.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	combo_label.add_theme_constant_override("outline_size", 6)
+	right.add_child(combo_label)
+	rules_row = HBoxContainer.new()
+	rules_row.alignment = BoxContainer.ALIGNMENT_END
+	rules_row.add_theme_constant_override("separation", 4)
+	right.add_child(rules_row)
+	hb.add_child(right)
+	return p
+
+func _backed(w: Control) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.flat(Color(0.05, 0.04, 0.1, 1.0)))
+	p.add_child(w)
+	w.visibility_changed.connect(func(): p.visible = w.visible)
+	p.visible = w.visible
+	return p
+
+func perk_row(perks: Array) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.clip_contents = true
+	for pid in perks:
+		var info: Dictionary = Desk.PERKS.get(pid, {})
+		if info.is_empty():
+			continue
+		var b := TextureButton.new()
+		b.texture_normal = PixelArt.tex(info.get("icon", "i_unknown"))
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		b.custom_minimum_size = Vector2(32, 32)
+		var inf := info
+		b.pressed.connect(func():
+			Audio.sfx("click")
+			_on_release()
+			_modal = Overlays.info(overlay_parent(), Loc.pick(inf, "name"), Loc.pick(inf, "desc"), inf["icon"]))
+		row.add_child(b)
+	return row
+
+# ------------------------------------------------------------------ loop
+
+func _paused() -> bool:
+	if _modal != null and is_instance_valid(_modal):
+		return true
+	_modal = null
+	var so = Game.main._settings_open if Game.main != null else null
+	return so != null and is_instance_valid(so)
+
+func _process(delta: float) -> void:
+	if sh == null:
+		return
+	if _state == "countdown":
+		if _paused():
+			return
+		var before := ceili(_count)
+		_count -= delta
+		if ceili(_count) != before and _count > 0.0:
+			Audio.sfx("click")
+			_big_text(str(ceili(_count)), UI.C_TEXT)
+		if _count <= 0.0:
+			_state = "play"
+			_big_text("GO!" if Loc.lang == "en" else "出動！", UI.C_GOLD)
+			Audio.sfx("phone")
+	elif _state == "play" and not _paused():
+		sh.tick(minf(delta, 0.1))
+		if Game.training:
+			_tr_tick(delta)
+	elif _paused() and sh.holding:
+		sh.release()
+	_drain_events()
+	_sync_hud()
+
+func _drain_events() -> void:
+	while not sh.events.is_empty():
+		var e: Dictionary = sh.events.pop_front()
+		_handle(e)
+		if Game.training:
+			_tr_event(e)
+
+func _g(w) -> Vector2:
+	return arena.world_to_global(w) if arena != null else Vector2.ZERO
+
+func _handle(e: Dictionary) -> void:
+	var en := Loc.lang == "en"
+	match String(e["type"]):
+		"spawn":
+			var g = sh.find(int(e["uid"]))
+			if g != null and g["vip"]:
+				Audio.sfx("phone")
+				_big_text(("VIP: cut in order!" if en else "VIP 來了：依編號順序砍！") if not g["boss"] else ("BOSS!" if en else "魔王降臨！"), UI.C_GOLD)
+			else:
+				Audio.sfx("complaint", 0.1, -6.0)
+		"hook":
+			arena.on_hook()
+			Audio.sfx("draw", 0.15, -4.0)
+		"miss":
+			arena.on_miss(e["at"])
+			Audio.sfx("error", 0.0, -10.0)
+		"cut":
+			arena.on_cut(e["at"], e["crit"], e["killed"])
+			arena.flash_giant(int(e["uid"]))
+			var txt := "+%d" % int(e["score"])
+			if e["crit"]:
+				txt = ("CRIT +%d" if en else "暴擊 +%d") % int(e["score"])
+			Overlays.float_number(fx, txt, UI.C_GLITCH if e["crit"] else UI.C_GOLD, _g(e["at"]), e["crit"])
+			Audio.sfx("stamp", 0.05 + 0.02 * mini(10, int(e["combo"])), -2.0)
+			Game.main.shake(3.0 if not e["crit"] else 6.0)
+			var cb := int(e["combo"])
+			if cb in [5, 10, 15, 20, 30, 40, 50]:
+				_big_text(("%d COMBO!" % cb) if en else ("連段 %d！" % cb), UI.C_GOLD)
+				Audio.sfx("buff")
+			if combo_label != null:
+				combo_label.pivot_offset = combo_label.size * Vector2(1.0, 0.5)
+				var tw := combo_label.create_tween()
+				tw.tween_property(combo_label, "scale", Vector2.ONE, 0.18).from(Vector2(1.35, 1.35))
+		"auto":
+			arena.on_cut(e["at"], false, true)
+			Overlays.float_number(fx, "AUTO" if en else "自動", UI.C_ACCENT, _g(e["at"]))
+			Audio.sfx("card", 0.1, -4.0)
+		"slow":
+			Overlays.float_number(fx, "TOO SLOW" if en else "太慢！砍不動", UI.C_DIM, _g(e["at"]))
+			Audio.sfx("block", 0.0, -4.0)
+		"order":
+			Overlays.float_number(fx, "In order!" if en else "照編號順序！", UI.C_WARN, _g(e["at"]))
+			Audio.sfx("error", 0.0, -6.0)
+		"resolve":
+			arena.on_resolve(String(e["id"]), float(e["x"]), float(e["h"]), true)
+			var at := _g(Vector2(float(e["x"]), sh.GROUND - float(e["h"]) * 0.6))
+			Overlays.float_number(fx, "+%d" % int(e["score"]), UI.C_GOLD, at, true)
+			Overlays.float_number(fx, "$+%d" % int(e["pay"]), UI.C_GOOD, at + Vector2(0, 42))
+			Audio.sfx("coin")
+			Audio.sfx("victory", 0.0, -12.0)
+		"stage":
+			_big_text(("Stage %d!" % int(e["stage"])) if en else ("第 %d 階段！" % int(e["stage"])), UI.C_GLITCH)
+			Audio.sfx("rewrite")
+			Game.main.shake(8.0)
+		"warn":
+			Audio.sfx("error", 0.0, -8.0)
+		"swing":
+			Audio.sfx("hit", 0.1, -3.0)
+		"aim":
+			Audio.sfx("printer_jam", 0.1, -8.0)
+		"shoot":
+			Audio.sfx("card", 0.1, -2.0)
+		"hurt":
+			Overlays.float_number(fx, ("-%d Sanity" if en else "-%d 理智") % int(e["dmg"]), UI.C_HP, _g(e["at"]), true)
+			Audio.sfx("hit_player")
+			Game.main.shake(10.0)
+		"forgiven":
+			Overlays.float_number(fx, "Undo!" if en else "便利貼：不算！", UI.C_ACCENT, _g(e["at"]))
+			Audio.sfx("block")
+		"snap":
+			Audio.sfx("debuff", 0.1, -6.0)
+		"stomp":
+			arena.on_resolve(String(sh.find(int(e["uid"]))["id"]) if sh.find(int(e["uid"])) != null else "monday_clone", float(e["x"]), 320.0, false)
+			Overlays.toast(fx, ("A giant stomped the Center! -%d Sanity" if en else "巨人踩到客服中心！-%d 理智") % int(e["stress"]), UI.C_HP)
+			Audio.sfx("death")
+			Game.main.shake(14.0)
+		"grow":
+			Overlays.float_number(fx, "+1!" if en else "又多一個！", UI.C_WARN, _g(e["at"]))
+		"restore":
+			Overlays.toast(fx, "Shredder restored a weak point!" if en else "碎紙機課長修復了一個弱點！", UI.C_WARN)
+		"combo_break":
+			if int(e["combo"]) >= 3:
+				var why := ""
+				match String(e["why"]):
+					"idle": why = "Too slow" if en else "太久沒砍"
+					"hit": why = "Got hit" if en else "被打中"
+					"stomp": why = "Stomp" if en else "中心被踩"
+				Overlays.float_number(fx, ("Combo lost · %s" if en else "連段中斷・%s") % why, UI.C_DIM, combo_label.global_position + combo_label.size * 0.5)
+				Audio.sfx("debuff", 0.0, -4.0)
+		"glitch_tier":
+			Audio.sfx("glitch")
+			Game.main.set_glitch(_glitch_intensity(), 1.0)
+			_big_text("【%s】" % Loc.tier_name(int(e["tier"])), GlitchMeter.BAND_COLORS[int(e["tier"])])
+		"quota":
+			_big_text("QUOTA MET! Keep scoring!" if en else "業績達標！繼續衝分數！", UI.C_GOOD)
+			Audio.sfx("victory", 0.0, -6.0)
+		"rewrite":
+			_on_release()
+			_show_rewrite.call_deferred()
+		"rule":
+			var ri: Dictionary = Desk.RULES[e["id"]]
+			_big_text(Loc.pick(ri, "name"), UI.C_GLITCH)
+			Audio.sfx("rewrite")
+			Game.main.set_glitch(_glitch_intensity(), 1.0)
+		"rule_end":
+			var ri2: Dictionary = Desk.RULES[e["id"]]
+			Overlays.toast(fx, ("%s ended" if en else "「%s」結束了") % Loc.pick(ri2, "name"), UI.C_DIM)
+		"end":
+			if not Game.training:
+				_show_end.call_deferred()
+
+func _glitch_intensity() -> float:
+	return clampf((sh.glitch - 30.0) / 70.0, 0.0, 1.0) * 0.3
+
+func _sync_hud() -> void:
+	if timer_label == null:
+		return
+	var en := Loc.lang == "en"
+	var tl: float = sh.time_left()
+	if Game.training:
+		timer_label.text = "--:--"
+	else:
+		timer_label.text = "%d:%02d" % [int(tl) / 60, int(tl) % 60]
+		timer_label.add_theme_color_override("font_color", UI.C_HP if tl < 10.0 and fmod(tl, 1.0) > 0.5 else UI.C_TEXT)
+	score_label.text = ("Score %d" if en else "業績 %d") % sh.score
+	if sh.kind == "boss":
+		var b = null
+		for g in sh.giants:
+			if g["boss"]:
+				b = g
+		quota_label.text = ("Boss beaten!" if en else "魔王擊退！") if sh.boss_defeated else (("Beat the boss" if en else "目標：擊退魔王") if b == null else (("Boss %d/%d" if en else "魔王 %d/%d 階段") % [int(b["stage"]), int(b["stages"])]))
+	else:
+		quota_label.text = ("Giants %d/%d" if en else "解決 %d/%d") % [sh.served, sh.quota_n]
+	quota_label.add_theme_color_override("font_color", UI.C_GOOD if sh.quota_met() else UI.C_TEXT)
+	hp_label.text = ("Sanity %d/%d" if en else "理智 %d/%d") % [maxi(0, sh.hp), sh.max_hp]
+	if sh.combo >= 2:
+		combo_label.text = ("%d COMBO ×%.1f" if en else "連段 %d ×%.1f") % [sh.combo, sh.combo_mult() * sh.glitch_mult()]
+		combo_label.modulate.a = 0.45 + 0.55 * clampf(sh.combo_t / 3.0, 0.0, 1.0)
+	else:
+		combo_label.text = ("×%.2f" % sh.glitch_mult()) if sh.glitch_mult() > 1.01 else ""
+		combo_label.modulate.a = 1.0
+	if glitch_meter != null:
+		glitch_meter.set_value(int(sh.glitch))
+		glitch_meter.rewrites = glitch_meter.max_rewrites - sh.rewrites_left
+	if sh.glitch_tier != _last_tier:
+		_last_tier = sh.glitch_tier
+		Game.main.set_glitch(_glitch_intensity())
+	_sync_rules()
+	star_bar.queue_redraw()
+	gauges.queue_redraw()
+
+var _rules_sig := ""
+func _sync_rules() -> void:
+	var sig := ""
+	for r in sh.rules.keys():
+		sig += "%s:%d;" % [r, ceili(float(sh.rules[r]))]
+	if sig == _rules_sig:
+		return
+	_rules_sig = sig
+	for c in rules_row.get_children():
+		c.queue_free()
+	for r in sh.rules.keys():
+		var info: Dictionary = Desk.RULES[r]
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 2)
+		hb.add_child(UI.icon(info["icon"], 1.4))
+		var left := float(sh.rules[r])
+		if left > 0.0:
+			hb.add_child(UI.label("%d" % ceili(left), 15, UI.C_GLITCH))
+		rules_row.add_child(hb)
+
+func _draw_star_bar(bar: Control) -> void:
+	if bar != star_bar:
+		return
+	var w := star_bar.size.x
+	var h := star_bar.size.y
+	var f: Font = UI.font()
+	var tg: Array = sh.star_targets()
+	var top := float(tg[1]) * 1.15
+	star_bar.draw_rect(Rect2(0, 3, w, h - 6), Color("1a1424"))
+	var k := clampf(float(sh.score) / top, 0.0, 1.0)
+	star_bar.draw_rect(Rect2(0, 3, w * k, h - 6), UI.C_GOLD if sh.quota_met() else Color("8a7a3a"))
+	for i in 2:
+		var x := w * float(tg[i]) / top
+		var got: bool = sh.score >= int(tg[i]) and sh.quota_met()
+		star_bar.draw_rect(Rect2(x - 1, 0, 2, h), UI.C_EDGE)
+		star_bar.draw_string(f, Vector2(x - 8, h), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.C_GOLD if got else UI.C_DIM)
+
+## Coffee and speed gauges. The speed bar's notch = how fast you must fly to cut.
+func _draw_gauges(c: Control) -> void:
+	if c != gauges:
+		return
+	var en := Loc.lang == "en"
+	var f: Font = UI.font()
+	var w := c.size.x
+	var lw := 64.0
+	var bw := w - lw - 8.0
+	# Coffee.
+	c.draw_string(f, Vector2(0, 19), "Coffee" if en else "咖啡", HORIZONTAL_ALIGNMENT_LEFT, lw, 16, Color("e0b48a"))
+	var cr := Rect2(lw, 6, bw, 14)
+	c.draw_rect(cr, Color("1a1424"))
+	var ck: float = sh.coffee / maxf(1.0, sh.coffee_max)
+	var ccol := Color("a9734a") if ck > 0.2 else (UI.C_HP if fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25 else Color("a9734a"))
+	if sh.rules.has("free_coffee"):
+		ccol = UI.C_GLITCH
+	c.draw_rect(Rect2(cr.position, Vector2(cr.size.x * ck, cr.size.y)), ccol)
+	c.draw_rect(cr, UI.C_EDGE, false, 2.0)
+	# Speed.
+	c.draw_string(f, Vector2(0, 42), "Speed" if en else "速度", HORIZONTAL_ALIGNMENT_LEFT, lw, 16, UI.C_ACCENT)
+	var sr := Rect2(lw, 29, bw, 14)
+	c.draw_rect(sr, Color("1a1424"))
+	var top := 1400.0
+	var need: float = sh.slash_speed()
+	var sk := clampf(sh.speed() / top, 0.0, 1.0)
+	var fast: bool = sh.speed() >= need
+	c.draw_rect(Rect2(sr.position, Vector2(sr.size.x * sk, sr.size.y)), UI.C_GOLD if fast else Color("5a7a9a"))
+	var nx: float = sr.position.x + sr.size.x * clampf(need / top, 0.0, 1.0)
+	c.draw_rect(Rect2(nx - 2, sr.position.y - 4, 4, sr.size.y + 8), UI.C_HP)
+	c.draw_rect(sr, UI.C_EDGE, false, 2.0)
+	if fast:
+		c.draw_string(f, Vector2(nx + 6, sr.position.y + 12), "CUT!" if en else "砍得動！", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.C_EDGE)
+
+# ------------------------------------------------------------------ input
+
+func _on_press(world: Vector2) -> void:
+	if _state != "play" or sh.phase != "play" or _paused():
+		return
+	if Game.training and not _tr_press_ok():
+		return
+	sh.press(world)
+
+func _on_release() -> void:
+	if sh != null and sh.holding:
+		sh.release()
+
+# ------------------------------------------------------------------ overlays
+
+func _big_text(text: String, col: Color) -> void:
+	var l := UI.label(text, 42, col, HORIZONTAL_ALIGNMENT_CENTER)
+	l.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	l.add_theme_constant_override("outline_size", 12)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Platform.logical_size()
+	l.size = Vector2(vs.x - 40, 120)
+	l.position = Vector2(20, vs.y * 0.3)
+	l.pivot_offset = l.size * 0.5
+	fx.add_child(l)
+	var tw := l.create_tween()
+	tw.tween_property(l, "scale", Vector2.ONE, 0.2).from(Vector2(1.6, 1.6)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.5)
+	tw.tween_property(l, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(l.queue_free)
+
+func _modal_root(alpha: float = 0.78) -> VBoxContainer:
+	_on_release()
+	var root := Control.new()
+	UI.full_rect(root)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.z_index = 150
+	overlay_parent().add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.08, alpha)
+	UI.full_rect(dim)
+	root.add_child(dim)
+	var scroll := ScrollContainer.new()
+	UI.full_rect(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	vb.custom_minimum_size = Vector2(minf(620.0, Platform.logical_size().x - 32), 0)
+	center.add_child(vb)
+	_modal = root
+	return vb
+
+func _close_modal() -> void:
+	if _modal != null and is_instance_valid(_modal):
+		_modal.queue_free()
+	_modal = null
+
+func _shift_title() -> String:
+	var en := Loc.lang == "en"
+	match sh.kind:
+		"elite": return "VIP Raid" if en else "VIP 來襲"
+		"boss": return "Final Raid: The Eternal Monday" if en else "最終戰：永恆星期一"
+	return "Giant Complaints Incoming" if en else "巨型奧客來襲"
+
+func _show_intro() -> void:
+	_state = "intro"
+	var en := Loc.lang == "en"
+	var vb := _modal_root()
+	var fl := int(Game.run.data["floor"]) if Game.run != null else 1
+	var t := UI.label(("Floor %d · " % fl if en else "第 %d 層・" % fl) + _shift_title(), 30, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	t.add_theme_constant_override("outline_size", 8)
+	vb.add_child(t)
+	var p := UI.panel(Color("231d3a"), 4)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 8)
+	p.add_child(pv)
+	var goal := ""
+	if sh.kind == "boss":
+		goal = "Goal: clear all 3 stages of the Eternal Monday before time runs out." if en else "目標：時間內砍完永恆星期一 3 個階段的弱點。"
+	else:
+		goal = ("Goal: resolve %d giants in %d seconds." if en else "目標：%d 秒內解決 %d 個巨人。") % ([sh.quota_n, int(sh.duration)] if en else [int(sh.duration), sh.quota_n])
+	pv.add_child(UI.wrap_label(goal, 22, UI.C_TEXT))
+	var tg: Array = sh.star_targets()
+	pv.add_child(UI.wrap_label(("★ goal met   ★★ %d pts   ★★★ %d pts" if en else "★ 達成目標　★★ %d 分　★★★ %d 分") % [int(tg[0]), int(tg[1])], 19, UI.C_GOLD))
+	if sh.kind == "elite":
+		pv.add_child(UI.wrap_label("VIP couriers: cut their 5 weak points IN NUMBER ORDER. Worth 2 giants and ×3 score." if en else "VIP 快遞員：5 個弱點要「依編號順序」砍。算 2 個業績、分數 ×3。", 18, UI.C_ACCENT))
+	var news := _new_giant_note()
+	if news != "":
+		pv.add_child(UI.wrap_label(news, 18, UI.C_ACCENT))
+	pv.add_child(UI.wrap_label("Touch & hold near a ring to swing, release to fly. Fly THROUGH glowing tickets while your trail is GOLD!" if en else "按住光圈附近＝射繩拉近，放開＝飛出去。軌跡變「金色」時穿過發光的弱點就能砍！", 17, UI.C_DIM))
+	vb.add_child(p)
+	var go := UI.button("Go!" if en else "出動！", func():
+		_close_modal()
+		_state = "countdown"
+		_count = 3.0
+		_big_text("3", UI.C_TEXT)
+		Audio.sfx("click"), 28, Color("2f6f5a"))
+	go.custom_minimum_size = Vector2(0, 70)
+	vb.add_child(go)
+
+func _new_giant_note() -> String:
+	var en := Loc.lang == "en"
+	var ids := []
+	match int(sh.floor_n):
+		2: ids = ["intern", "yesterday"]
+		3: ids = ["printer"]
+		4: ids = ["shredder"]
+	var lines := []
+	for id in ids:
+		lines.append("%s：%s" % [Loc.pick(Desk.CUSTOMERS[id], "name"), Loc.pick(Desk.CUSTOMERS[id], "tip")])
+	if lines.is_empty():
+		return ""
+	return ("New giants!\n" if en else "新的巨人出現！\n") + "\n".join(lines)
+
+func _show_rewrite() -> void:
+	if sh.phase != "rewrite" or (_modal != null and is_instance_valid(_modal)):
+		return
+	var en := Loc.lang == "en"
+	Audio.sfx("rewrite")
+	Game.main.set_glitch(0.5, 1.0)
+	var vb := _modal_root(0.85)
+	var title := UI.label(Loc.t("rewrite_title"), 44, UI.C_GLITCH, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	title.add_theme_constant_override("outline_size", 10)
+	vb.add_child(title)
+	var sub := "Glitch hit 100! Time stops. Choose a new law of physics for this shift:" if en else "崩壞指數滿 100！時間暫停。選一條這班生效的新物理法則："
+	vb.add_child(UI.wrap_label(sub, 19, UI.C_TEXT))
+	for rid in sh.rewrite_choices:
+		var info: Dictionary = Desk.RULES[rid]
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 100)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, UI.button_box(st, Color("3a1a50")))
+		var inner := HBoxContainer.new()
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UI.full_rect(inner)
+		inner.offset_left = 14
+		inner.offset_right = -14
+		inner.add_theme_constant_override("separation", 12)
+		var ic := UI.icon(info["icon"], 4.5)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		inner.add_child(ic)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(UI.label(Loc.pick(info, "name"), 26, UI.C_GLITCH))
+		var d := UI.wrap_label(Loc.pick(info, "desc"), 18)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(d)
+		inner.add_child(tv)
+		btn.add_child(inner)
+		var id: String = rid
+		btn.pressed.connect(func():
+			_close_modal()
+			sh.choose_rewrite(id))
+		vb.add_child(btn)
+
+func _show_end() -> void:
+	if _ended:
+		return
+	_ended = true
+	_state = "end"
+	var en := Loc.lang == "en"
+	var r: Dictionary = sh.result
+	var stars := int(r.get("stars", 0))
+	var title := ""
+	var col := UI.C_GOLD
+	match String(r.get("why", "time")):
+		"fired":
+			title = "Sanity hit zero…" if en else "理智歸零……"
+			col = UI.C_HP
+		"boss":
+			title = "The Monday is over!" if en else "星期一，終於結束了！"
+		_:
+			if r.get("met", false):
+				title = "Shift complete!" if en else "下班！"
+			else:
+				title = "Quota missed…" if en else "業績未達標……"
+				col = UI.C_WARN
+	Audio.sfx("victory" if r.get("met", false) else "defeat")
+	Game.main.set_glitch(0.0)
+	var vb := _modal_root(0.8)
+	var t := UI.label(title, 40, col, HORIZONTAL_ALIGNMENT_CENTER)
+	t.add_theme_color_override("font_outline_color", UI.C_EDGE)
+	t.add_theme_constant_override("outline_size", 10)
+	vb.add_child(t)
+	var star_row := HBoxContainer.new()
+	star_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	star_row.add_theme_constant_override("separation", 10)
+	vb.add_child(star_row)
+	for i in 3:
+		var s := UI.label("★", 64, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+		s.add_theme_color_override("font_outline_color", UI.C_EDGE)
+		s.add_theme_constant_override("outline_size", 10)
+		star_row.add_child(s)
+		if i < stars:
+			s.pivot_offset = Vector2(32, 40)
+			var tw := s.create_tween()
+			tw.tween_interval(0.35 + 0.35 * i)
+			tw.tween_callback(func():
+				s.add_theme_color_override("font_color", UI.C_GOLD)
+				Audio.sfx("coin", 0.0, 0.0))
+			tw.tween_property(s, "scale", Vector2.ONE, 0.25).from(Vector2(1.8, 1.8)).set_trans(Tween.TRANS_BACK)
+	var score_l := UI.label("0", 44, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(score_l)
+	var target_score := int(r.get("score", 0))
+	var tw2 := score_l.create_tween()
+	tw2.tween_method(func(v: float): score_l.text = (("Score %d" if en else "業績 %d") % int(v)), 0.0, float(target_score), 1.0)
+	var p := UI.panel(Color("231d3a"), 4)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 6)
+	p.add_child(grid)
+	var rows := []
+	if sh.kind != "boss":
+		rows.append([("Giants resolved" if en else "解決巨人"), "%d / %d" % [int(r["served"]), int(r["quota"])], UI.C_GOOD if r["met"] else UI.C_WARN])
+	rows.append([("Best combo" if en else "最高連段"), str(int(r["max_combo"])), UI.C_TEXT])
+	rows.append([("Best giant" if en else "單一巨人最高分"), str(int(r["best_customer"])), UI.C_TEXT])
+	rows.append([("Center stomped" if en else "中心被踩"), str(int(r["angry"])), UI.C_HP if int(r["angry"]) > 0 else UI.C_TEXT])
+	rows.append([("Hits taken" if en else "被打中"), str(int(r["mistakes"])), UI.C_TEXT])
+	if int(r.get("time_bonus", 0)) > 0:
+		rows.append([("Time bonus" if en else "提早完成加分"), "+%d" % int(r["time_bonus"]), UI.C_GOLD])
+	if int(r.get("missing", 0)) > 0:
+		rows.append([("Quota penalty" if en else "未達標懲罰"), ("-%d Sanity" if en else "-%d 理智") % (4 * int(r["missing"])), UI.C_HP])
+	rows.append([("Sanity lost" if en else "失去理智"), str(int(r["stress"])), UI.C_HP if int(r["stress"]) > 0 else UI.C_TEXT])
+	for row in rows:
+		grid.add_child(UI.label(row[0], 20, UI.C_DIM))
+		grid.add_child(UI.label(row[1], 20, row[2], HORIZONTAL_ALIGNMENT_RIGHT))
+	vb.add_child(p)
+	var next_txt := "Continue" if en else "繼續"
+	if String(r.get("why", "")) == "fired" or (sh.kind == "boss" and not r.get("boss_defeated", false)):
+		next_txt = "See results" if en else "查看結果"
+	elif not r.get("met", false):
+		vb.add_child(UI.wrap_label("Missing the quota costs Sanity and gives fewer reward choices." if en else "沒達標會扣理智，獎勵選項也比較少。", 17, UI.C_WARN))
+	var go := UI.button(next_txt, func():
+		_close_modal()
+		Game.finish_shift(), 26, Color("2f6f5a"))
+	go.custom_minimum_size = Vector2(0, 66)
+	vb.add_child(go)
+
+func _show_help() -> void:
+	var en := Loc.lang == "en"
+	var vb := _modal_root(0.85)
+	vb.add_child(UI.label("How to fight giants" if en else "怎麼對付巨人", 32, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	var lines := []
+	if en:
+		lines = ["1. Touch & HOLD near a glowing ring (lamp, or a giant's head/shoulders) to fire your rope and reel in. Holding burns COFFEE.",
+			"2. RELEASE to let go and fly with your momentum. Coffee refills while you're not reeling (faster on the ground).",
+			"3. Fly THROUGH a glowing ticket (weak point) while your trail is GOLD (speed past the red notch) to cut it.",
+			"4. Cut all of a giant's tickets to resolve it. Faster cuts and COMBOS score more; resolving far from the Center scores more.",
+			"5. Red circle = the giant is about to swat. Get out! Getting hit costs Sanity and breaks your combo.",
+			"6. Giants that reach the Customer Center (left) stomp it: big Sanity loss. Watch the minimap at the top.",
+			"7. Numbered tickets (VIP) must be cut IN ORDER. Steel tickets need 2 cuts and more speed.",
+			"8. Glitch: 30 gravity wobbles · 60 score ×1.5 · 90 ×2 · 100 rewrite a law of physics!"]
+	else:
+		lines = ["1. 按住光圈附近（吊燈，或巨人的頭和肩膀）＝射出繩索拉過去。按住會消耗「咖啡」。",
+			"2. 放開＝鬆繩，帶著速度飛出去。沒在拉的時候咖啡會回復（站在地上更快）。",
+			"3. 軌跡變「金色」（速度超過紅線）時，穿過發光的弱點就能砍掉它。",
+			"4. 砍光一個巨人的弱點＝解決它。速度越快、連段越高分數越高；離客服中心越遠解決分數越高。",
+			"5. 紅色圓圈＝巨人要拍你了，快離開！被打中扣理智、斷連段。",
+			"6. 巨人走到左邊的客服中心會踩下去：大扣理智。看上方的小地圖掌握位置。",
+			"7. 有編號的弱點（VIP）要「依順序」砍。鋼鐵弱點要砍 2 下、速度要更快。",
+			"8. 崩壞：30 重力不穩・60 分數 ×1.5・90 ×2・100 改寫一條物理法則！"]
+	var p := UI.panel(Color("231d3a"), 4)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 6)
+	p.add_child(pv)
+	for l in lines:
+		pv.add_child(UI.wrap_label(l, 18, UI.C_TEXT))
+	vb.add_child(p)
+	var b := UI.button("Got it" if en else "了解", _close_modal, 24, Color("2f6f5a"))
+	b.custom_minimum_size = Vector2(0, 60)
+	vb.add_child(b)
+
+func _explain_glitch() -> void:
+	_on_release()
+	var t: int = sh.glitch_tier
+	_modal = Overlays.info(overlay_parent(), "%s %d【%s】" % [Loc.t("glitch"), int(sh.glitch), Loc.tier_name(t)],
+		"\n".join([Loc.tier_desc(0), Loc.tier_desc(1), Loc.tier_desc(2), Loc.tier_desc(3)]), "i_glitch")
+
+# ------------------------------------------------------------------ training (新人訓練)
+
+const TR_STEPS := 9
+var _tr_g := -1     # uid of the current practice giant
+
+func _tr_text(i: int) -> Array:
+	## [zh, en, button?]
+	match i:
+		0: return ["客訴膨脹成巨人了！你是客服專員，腰上的識別證可以當繩索用。先學怎麼飛。", "Complaints have swollen into GIANTS! Your ID lanyard doubles as a grappling rope. Let's learn to fly.", true]
+		1: return ["按住發光的光圈（吊燈）＝射繩並把你拉過去。按住它！", "Touch and HOLD the glowing ring (a lamp) to fire your rope and reel in. Hold it!", false]
+		2: return ["很好！現在「放開」，你會帶著速度飛出去。在空中再按別的光圈就能連續擺盪。", "Now RELEASE to fly with your momentum. Grab another ring mid-air to keep swinging.", false]
+		3: return ["巨人身上發光的「客訴單」是弱點。軌跡變「金色」（速度夠快）時穿過它就能砍！從遠一點的地方拉過去。", "Glowing TICKETS are weak points. Fly THROUGH one while your trail is GOLD (fast enough) to cut it! Pull in from farther away.", false]
+		4: return ["解決了！巨人會往左邊的客服中心走，走到就會踩下去扣你理智。砍光它所有弱點！巨人的頭和肩膀也能勾。", "Resolved! Giants walk to the Customer Center on the left and stomp it. Cut ALL their tickets! You can also hook a giant's head and shoulders.", false]
+		5: return ["小心！巨人身上出現「紅色圓圈」＝它要拍你了。立刻飛離圓圈！", "Careful! A RED CIRCLE means the giant is about to swat. Fly out of it!", false]
+		6: return ["按住會消耗下方的「咖啡」，沒在拉時會慢慢回復。速度條的紅線＝砍得動的速度。", "Holding burns COFFEE (bottom bar); it refills when you let go. The red notch on the Speed bar = cutting speed.", true]
+		7: return ["被打中、巨人踩到中心、時間流逝都會讓「現實崩壞」上升。滿 100 就能改寫物理法則！來試一次。", "Hits, stomps and time raise REALITY GLITCH. At 100 you rewrite a law of physics! Try it.", true]
+		8: return ["這就是值班！每班有時間限制和「業績目標」（要解決幾個巨人），星星越多獎勵越好。出動吧！", "That's a shift! Each has a timer and a QUOTA of giants. More stars, better rewards. Let's go!", true]
+	return ["", "", true]
+
+func _tr_anchor_hint() -> Vector2:
+	# The static ring that is in reach and ahead of the player.
+	var best := Vector2(-1, -1)
+	var bd := 1e9
+	for a in sh.anchor_list():
+		if int(a["giant"]) >= 0:
+			continue
+		var p: Vector2 = a["pos"]
+		var d: float = p.distance_to(sh.pos)
+		if d <= sh.rope_range() * 0.9 and p.x > sh.pos.x and d < bd:
+			bd = d
+			best = p
+	return best
+
+func _tr_target(i: int) -> Array:
+	## [global point, below]
+	var mid := Vector2(Platform.logical_size().x / 2.0, Platform.logical_size().y * 0.3)
+	match i:
+		1:
+			var a := _tr_anchor_hint()
+			if a.x >= 0.0:
+				return [_g(a) + Vector2(0, 24), true]
+		3, 4, 5:
+			var g = sh.find(_tr_g)
+			if g != null:
+				for p in g["points"]:
+					if p["alive"]:
+						return [_g(sh.point_pos(g, p)) - Vector2(0, 30), false]
+		6:
+			return [gauges.global_position + Vector2(gauges.size.x * 0.5, 0), false]
+	return [mid, true]
+
+func _tr_show() -> void:
+	if _tr < 0 or not is_inside_tree():
+		return
+	if _coach == null or not is_instance_valid(_coach):
+		_coach = Coach.new()
+		overlay_parent().add_child(_coach)
+		_coach.next_pressed.connect(_tr_next)
+		_coach.skip_pressed.connect(func(): _tr_finish(false))
+	await get_tree().process_frame
+	if _coach == null or not is_instance_valid(_coach):
+		return
+	var tx := _tr_text(_tr)
+	var tg := _tr_target(_tr)
+	var box_y: float = 8.0 + float(Platform.safe["top"]) + 40.0
+	var btn := ""
+	if tx[2]:
+		btn = ("Start!" if Loc.lang == "en" else "出動！") if _tr == 8 else ("Next" if Loc.lang == "en" else "下一步")
+	_coach.show_step(tx[1] if Loc.lang == "en" else tx[0], tg[0], btn, mini(_tr + 1, TR_STEPS), TR_STEPS, tg[1], box_y)
+	arena.highlight_world = _tr_anchor_hint() if _tr == 1 else Vector2(-1, -1)
+
+func _tr_spawn(n: int, x: float, walk: float) -> void:
+	var g: Dictionary = sh.spawn_giant("trainee", x, n)
+	g["speed"] = walk
+	_tr_g = int(g["uid"])
+
+func _tr_next() -> void:
+	Audio.sfx("click")
+	match _tr:
+		0:
+			sh.attacks_on = false
+			_tr = 1
+		6:
+			_tr = 7
+		7:
+			glitch_meter.visible = true
+			_tr = -2   # waiting on the rewrite overlay
+			if _coach != null and is_instance_valid(_coach):
+				_coach.queue_free()
+			_coach = null
+			sh.force_rewrite(["low_gravity", "double_pay", "freeze"])
+			return
+		8:
+			_tr_finish(true)
+			return
+	_tr_show()
+
+## Re-point the coach as things move (camera, walking giant).
+func _tr_tick(delta: float) -> void:
+	_tr_wait += delta
+	if _coach != null and is_instance_valid(_coach) and _tr in [1, 3, 4, 5] and _tr_wait > 0.6:
+		_tr_wait = 0.0
+		_tr_show()
+	if _tr == 5:
+		var g = sh.find(_tr_g)
+		if g != null and float(g["tele"]) <= 0.0 and absf(sh.pos.x - float(g["x"])) < float(g["h"]) * 0.9:
+			g["attack_t"] = minf(float(g["attack_t"]), 0.3)
+
+func _tr_event(e: Dictionary) -> void:
+	var t := String(e["type"])
+	match _tr:
+		1:
+			if t == "hook":
+				_tr = 2
+				_tr_show()
+		2:
+			if t == "release":
+				_tr = 3
+				_tr_spawn(1, minf(sh.W - 80.0, sh.pos.x + 330.0), 0.0)
+				_tr_show()
+		3:
+			if t == "slow":
+				_tr_nudge("Too slow! Pull in from farther away so your trail turns GOLD." if Loc.lang == "en" else "太慢了！從遠一點的地方拉過去，讓軌跡變金色。")
+			elif t == "resolve":
+				_tr = 4
+				_tr_spawn(3, minf(sh.W - 80.0, sh.pos.x + 520.0), 14.0)
+				_tr_show()
+		4:
+			if t == "resolve":
+				_tr = 5
+				_tr_spawn(2, minf(sh.W - 80.0, sh.pos.x + 400.0), 10.0)
+				sh.attacks_on = true
+				_tr_show()
+			elif t == "stomp":
+				_tr_spawn(3, sh.W - 80.0, 14.0)
+		5:
+			if t == "swing":
+				_tr_nudge("That's a swat. Keep cutting and stay out of red circles!" if Loc.lang == "en" else "這就是拍擊！繼續砍，記得避開紅圈！")
+			if t == "resolve" or t == "stomp":
+				sh.attacks_on = false
+				_tr = 6
+				_tr_show()
+		-2:
+			if t == "rule":
+				_tr = 8
+				_tr_show.call_deferred()
+
+func _tr_press_ok() -> bool:
+	if _tr == 0 or _tr == 6 or _tr == 7 or _tr == 8:
+		_tr_nudge("Read Lil' Print's tip first ↑" if Loc.lang == "en" else "先看小印的說明喔")
+		return false
+	return true
+
+func _tr_nudge(text: String) -> void:
+	Audio.sfx("error", 0.0, -6.0)
+	Overlays.toast(fx, text, UI.C_WARN)
+
+func _tr_finish(completed: bool) -> void:
+	if _coach != null and is_instance_valid(_coach):
+		_coach.queue_free()
+	_coach = null
+	_tr = -1
+	Game.main.set_glitch(0.0)
+	Game.finish_training(completed)

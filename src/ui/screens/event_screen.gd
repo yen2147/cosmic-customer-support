@@ -73,7 +73,7 @@ func build() -> void:
 			for pid in _gained.get("perks", []):
 				opts.add_child(UI.label(("+ Perk: %s" if Loc.lang == "en" else "獲得辦公小物：%s") % Loc.pick(Desk.PERKS[pid], "name"), 18, UI.C_GOOD))
 			for tid in _gained.get("tools", []):
-				opts.add_child(UI.label(("+ Tool upgrade: %s" if Loc.lang == "en" else "工具升級：%s") % Loc.pick(Desk.TOOLS[tid], "name"), 18, UI.C_GOOD))
+				opts.add_child(UI.label(("+ Gear upgrade: %s" if Loc.lang == "en" else "裝備升級：%s") % Loc.pick(Desk.TOOLS[tid], "name"), 18, UI.C_GOOD))
 		var cont := UI.button(Loc.t("proceed"), _continue, 24, Color("2f6f5a"))
 		cont.custom_minimum_size = Vector2(0, 64)
 		opts.add_child(cont)

@@ -1,25 +1,34 @@
 extends RefCounted
-## One shift at the 宇宙客服櫃台 — pure, deterministic, real-time logic (no nodes).
-## The UI calls tick(dt) every frame and use_tool()/select() on input, then reads `events`
-## (a list of dicts it drains) to animate. Same seed + same inputs = same shift.
+## One shift of 巨型奧客來襲 — pure, deterministic, real-time swing-action logic (no nodes).
+## The UI calls tick(dt) every frame and press(world_point)/release() on touch, then drains
+## `events` to animate. Same seed + same inputs = same shift.
 ##
-## Core loop: customers arrive at 3 windows with a bubble of needs. Select a customer, tap the
-## tool for their need. Correct = progress; finishing a customer scores
-##   10 × needs × customer bonus × COMBO × SPEED × GLITCH
-## Combo grows per customer and breaks on a mistake, an angry customer or 5 s idle.
-## Mistakes and time raise Reality Glitch: higher Glitch = higher score but chaos, and at 100
-## you rewrite a rule of the universe for the rest of the shift.
+## Core loop: giants walk from the right toward the Customer Center on the left. Tap near a
+## lamp, sign or a giant's head/shoulder to fire your rope; HOLD to reel in (burns coffee),
+## RELEASE to fly. Fly THROUGH a glowing weak point faster than your blade's threshold to cut
+## it. Cut all of a giant's weak points to resolve it. Cuts chain into a COMBO multiplier.
+## Giants swat at you (red warning zone) and stomp the Center if they reach it: both cost Sanity.
+## Time and hits raise Reality Glitch; at 100 you rewrite a law of physics for the shift.
 
 const Desk = preload("res://src/data/desk.gd")
 const Rng = preload("res://src/core/rng.gd")
 
-const BASE_SCORE := 10.0
-const COMBO_WINDOW := 5.0
+const W := 1500.0
+const GROUND := 760.0
+const BASE_X := 150.0
+const PR := 14.0               # player radius
+const WR := 24.0               # weak point radius
+const GRAV := 1500.0
+const STEP := 1.0 / 120.0
+const DRAIN := 22.0            # coffee per second while reeling
+const MAX_SPEED := 1750.0
+const COMBO_WINDOW := 4.5
 const MAX_MULT := 4.0
-const GLITCH_MISTAKE := 12.0
-const GLITCH_ANGRY := 10.0
+const GLITCH_HIT := 12.0
+const GLITCH_STOMP := 10.0
 const GLITCH_AFTER_REWRITE := 20.0
-const UTILITY := ["coffee", "apology", "transfer", "reboot"]
+const CUT_SCORE := 12.0
+const RESOLVE_SCORE := 40.0
 
 var rng: Rng
 var kind := "battle"           # battle | elite | boss | training
@@ -27,13 +36,7 @@ var floor_n := 1
 var duration := 60.0
 var t := 0.0
 var phase := "play"            # play | rewrite | done
-var windows := 3
-var slots: Array = []          # customer dict or null per window
-var selected := -1             # uid of the selected customer
-var tools := {}                # id -> level
-var cooldown := {}             # id -> seconds left
-var jammed := {}               # id -> seconds left
-var tool_order: Array = []
+var tools := {}
 var perks: Array = []
 var hp := 50
 var max_hp := 50
@@ -47,24 +50,44 @@ var rewrites_left := 1
 var rewrite_choices: Array = []
 var rules := {}                # rule id -> seconds left (-1 = rest of shift)
 var served := 0
-var quota_n := 6
+var quota_n := 3
 var angry := 0
 var stress := 0
-var mistakes := 0
+var mistakes := 0              # hits taken
 var max_combo := 0
 var best_customer := 0
 var boss_defeated := false
 var manual_spawn := false
-var drain_scale := 1.0           # training freezes patience
+var attacks_on := true         # training turns giant attacks off until taught
+var walk_scale := 1.0
 var events: Array = []
 var result := {}
 
+# Player.
+var pos := Vector2(BASE_X + 70.0, GROUND - PR)
+var vel := Vector2.ZERO
+var hook := -1                 # anchor id or -1
+var hook_pos := Vector2.ZERO
+var rope_len := 0.0
+var holding := false
+var coffee := 100.0
+var coffee_max := 100.0
+var on_ground := true
+var invuln := 0.0
+var air_time := 0.0
+var zip_cd := 0.0
+
+var anchors_static: Array = []  # Vector2
+var giants: Array = []
+var shots: Array = []           # {pos, vel, life}
+
 var _uid := 0
-var _spawn_t := 0.8
-var _schedule: Array = []      # [[time, customer_id], ...] fixed arrivals (VIPs, boss)
-var _last_needs: Array = []
-var _auto := {}                # helper id -> timer
+var _acc := 0.0
+var _spawn_t := 1.0
+var _schedule: Array = []       # [[time, giant_id], ...]
+var _auto := {}
 var _quota_flag := false
+var _forgive := false
 
 ## opts: kind, floor, tools{}, perks[], hp, max_hp, seed, manual_spawn, overtime(bool)
 func _init(opts: Dictionary = {}) -> void:
@@ -78,41 +101,48 @@ func _init(opts: Dictionary = {}) -> void:
 	var tl: Dictionary = opts.get("tools", {})
 	for id in Desk.TOOL_ORDER:
 		tools[id] = int(tl.get(id, 1))
-		cooldown[id] = 0.0
-		jammed[id] = 0.0
-	tool_order = Desk.TOOL_ORDER.duplicate()
-	windows = 4 if has("extra_window") else 3
-	for i in windows:
-		slots.append(null)
 	match kind:
 		"elite":
 			duration = 75.0
-			quota_n = 13 + (floor_n * 7) / 10
-			_schedule = [[4.0, "courier"], [40.0, "courier"]]
+			quota_n = 5 + (floor_n * 4) / 10
+			_schedule = [[3.0, "courier"], [38.0, "courier"]]
 		"boss":
 			duration = 120.0
 			quota_n = 0
-			_schedule = [[1.5, "eternal_monday"]]
+			_schedule = [[2.0, "eternal_monday"]]
+			_spawn_t = 12.0
 		"training":
 			duration = 9999.0
-			quota_n = 3
+			quota_n = 1
 		_:
 			duration = 60.0
-			quota_n = 9 + (floor_n * 7) / 10
+			quota_n = 3 + (floor_n * 5) / 10
 	if bool(opts.get("overtime", false)) and kind != "training":
 		quota_n += 1
 	if has("overtime_clock"):
 		duration += 10.0
 	rewrites_left = 2 if has("rewrite_manual") else 1
+	coffee_max = Desk.tool_val("tank", "cap", tools["tank"])
+	coffee = coffee_max
+	_forgive = has("undo_sticker")
 	if has("glitch_crystal"):
 		glitch = 40.0
 		glitch_tier = _tier_of(glitch)
 	if has("energy_drink"):
 		_hurt(4)
 	if has("auto_stamper"):
-		_auto["auto_stamper"] = 6.0
-	if has("intern_helper"):
-		_auto["intern_helper"] = 8.0
+		_auto["auto_stamper"] = 8.0
+	_make_anchors()
+
+func _make_anchors() -> void:
+	anchors_static = [Vector2(40, 420), Vector2(120, 330)]
+	var x := 260.0
+	var hi := false   # first ring low, so one is always in reach from the start
+	while x < W - 60.0:
+		var y := (170.0 + rng.randf() * 120.0) if hi else (320.0 + rng.randf() * 130.0)
+		anchors_static.append(Vector2(x + (rng.randf() - 0.5) * 50.0, y))
+		x += 125.0 + rng.randf() * 45.0
+		hi = not hi
 
 func has(perk: String) -> bool:
 	return perks.has(perk)
@@ -122,27 +152,36 @@ func has(perk: String) -> bool:
 func time_left() -> float:
 	return maxf(0.0, duration - t)
 
-func customers() -> Array:
-	var out := []
-	for c in slots:
-		if c != null:
-			out.append(c)
-	return out
+func speed() -> float:
+	return vel.length()
 
-func find(uid: int):
-	for c in slots:
-		if c != null and int(c["uid"]) == uid:
-			return c
-	return null
+func slash_speed() -> float:
+	var s := Desk.tool_val("blade", "slash", tools["blade"])
+	if rules.has("free_coffee"):
+		s *= 0.7
+	return s
 
-func slot_of(uid: int) -> int:
-	for i in slots.size():
-		if slots[i] != null and int(slots[i]["uid"]) == uid:
-			return i
-	return -1
+func rope_range() -> float:
+	var r := Desk.tool_val("rope", "range", tools["rope"])
+	return r * (1.25 if has("long_rope") else 1.0)
+
+func pull_force() -> float:
+	var p := Desk.tool_val("rope", "pull", tools["rope"])
+	return p * (1.15 if has("long_rope") else 1.0)
+
+func gravity() -> float:
+	var g := GRAV
+	if glitch_tier >= 1:
+		g *= 1.0 + 0.2 * sin(t * 1.7)
+	if rules.has("low_gravity"):
+		g *= 0.4
+	return g
+
+func pulling() -> bool:
+	return holding and hook >= 0 and (coffee > 0.0 or rules.has("free_coffee"))
 
 func combo_mult() -> float:
-	var step := 0.4 if has("combo_badge") else 0.25
+	var step := 0.25 if has("combo_badge") else 0.15
 	return minf(MAX_MULT, 1.0 + step * combo)
 
 func glitch_mult() -> float:
@@ -157,46 +196,20 @@ func glitch_mult() -> float:
 		m *= 2.0
 	return m
 
-func cd_max(tool: String) -> float:
-	var lv := clampi(int(tools.get(tool, 1)), 1, 3)
-	var cd: float = float(Desk.TOOLS[tool]["cd"][lv - 1])
-	if has("coffee_machine") and (tool == "coffee" or tool == "apology"):
-		cd *= 0.5
-	if has("energy_drink"):
-		cd *= 0.6
-	return cd
-
-func tool_ready(tool: String) -> bool:
-	return float(cooldown.get(tool, 0.0)) <= 0.0 and float(jammed.get(tool, 0.0)) <= 0.0
-
 func quota_met() -> bool:
 	if kind == "boss":
 		return boss_defeated
 	return served >= quota_n
 
-func patience_frac(c: Dictionary) -> float:
-	return clampf(float(c["patience"]) / maxf(1.0, float(c["max_patience"])), 0.0, 1.0)
-
-## Tools the customer would accept right now (ordered customers: only the front need).
-func accepts(c: Dictionary, tool: String) -> bool:
-	var needs: Array = c["needs"]
-	if needs.is_empty():
-		return false
-	if rules.has("wild_stamp") and tool == "stamp":
-		return true
-	if c.get("ordered", false):
-		return needs[0] == tool
-	return needs.has(tool)
-
 ## Score thresholds for 2 and 3 stars (1 star = quota met).
 func star_targets() -> Array:
-	var fs := 1.0 + 0.04 * (floor_n - 1)
+	var fs := 1.0 + 0.15 * (floor_n - 1)
 	match kind:
 		"boss":
 			return [int(2600 * fs), int(4200 * fs)]
 		"elite":
-			return [int(1800 * fs), int(3000 * fs)]
-	return [int(1100 * fs), int(1900 * fs)]
+			return [int(1500 * fs), int(2500 * fs)]
+	return [int(900 * fs), int(1500 * fs)]
 
 func stars() -> int:
 	if not quota_met():
@@ -208,54 +221,122 @@ func stars() -> int:
 		return 2
 	return 1
 
+func find(uid: int):
+	for g in giants:
+		if int(g["uid"]) == uid:
+			return g
+	return null
+
+## World position of a weak point.
+func point_pos(g: Dictionary, p: Dictionary) -> Vector2:
+	return Vector2(float(g["x"]) + float(p["ox"]), GROUND - float(p["oy"]))
+
+func point_visible(g: Dictionary, p: Dictionary) -> bool:
+	if g.get("special", "") == "blink":
+		return fmod(float(g["age"]) + float(p["phase"]), 3.4) < 2.2
+	return true
+
+## The weak point that can be cut right now on an ordered giant (or null).
+func next_ordered(g: Dictionary):
+	var best = null
+	for p in g["points"]:
+		if p["alive"] and (best == null or int(p["order"]) < int(best["order"])):
+			best = p
+	return best
+
+func point_active(g: Dictionary, p: Dictionary) -> bool:
+	if not p["alive"] or not point_visible(g, p):
+		return false
+	if g["ordered"]:
+		return next_ordered(g) == p
+	return true
+
+func alive_points(g: Dictionary) -> int:
+	var n := 0
+	for p in g["points"]:
+		if p["alive"]:
+			n += 1
+	return n
+
+## Every rope anchor: [{id, pos, giant}] (giant = uid or -1).
+func anchor_list() -> Array:
+	var out := []
+	for i in anchors_static.size():
+		out.append({"id": i, "pos": anchors_static[i], "giant": -1})
+	for g in giants:
+		var h := float(g["h"])
+		for k in Desk.GIANT_ANCHORS.size():
+			var a: Vector2 = Desk.GIANT_ANCHORS[k]
+			out.append({"id": 10000 + int(g["uid"]) * 4 + k, "pos": Vector2(float(g["x"]) + a.x * h, GROUND - a.y * h), "giant": int(g["uid"])})
+	return out
+
+func anchor_pos(id: int):
+	if id < 10000:
+		return anchors_static[id] if id >= 0 and id < anchors_static.size() else null
+	var found = find((id - 10000) / 4)
+	if not (found is Dictionary):
+		return null
+	var gd: Dictionary = found
+	var a: Vector2 = Desk.GIANT_ANCHORS[(id - 10000) % 4]
+	return Vector2(float(gd["x"]) + a.x * float(gd["h"]), GROUND - a.y * float(gd["h"]))
+
+## Which anchor a tap at `at` would grab (-1 = none in range).
+func pick_anchor(at: Vector2) -> int:
+	var rr := rope_range()
+	var best := -1
+	var best_d := 1e9
+	for a in anchor_list():
+		var ap: Vector2 = a["pos"]
+		if ap.distance_to(pos) > rr:
+			continue
+		var d := ap.distance_to(at)
+		if d < best_d:
+			best_d = d
+			best = int(a["id"])
+	if best >= 0 and best_d <= 190.0:
+		return best
+	# Generous fallback: the in-range anchor closest to the tap DIRECTION.
+	var dir := (at - pos).normalized()
+	if dir == Vector2.ZERO:
+		return -1
+	var best2 := -1
+	var best_dot := cos(deg_to_rad(38.0))
+	for a in anchor_list():
+		var ap2: Vector2 = a["pos"]
+		if ap2.distance_to(pos) > rr or ap2.distance_to(pos) < 30.0:
+			continue
+		var dt := (ap2 - pos).normalized().dot(dir)
+		if dt > best_dot:
+			best_dot = dt
+			best2 = int(a["id"])
+	return best2
+
 # ---------------------------------------------------------------- input
 
-func select(uid: int) -> void:
-	if find(uid) != null:
-		selected = uid
-		events.append({"type": "select", "uid": uid})
+## Touch down at a world point: fire the rope. Holding keeps reeling in.
+func press(at: Vector2) -> bool:
+	if phase != "play":
+		return false
+	holding = true
+	var id := pick_anchor(at)
+	if id < 0:
+		events.append({"type": "miss", "at": at})
+		return false
+	hook = id
+	hook_pos = anchor_pos(id)
+	rope_len = maxf(30.0, hook_pos.distance_to(pos))
+	# Every hook gives a small free zip toward the anchor (0.5 s cooldown), so a tap always moves you.
+	if zip_cd <= 0.0 and rope_len > 40.0:
+		vel += (hook_pos - pos).normalized() * 330.0
+		zip_cd = 0.5
+	events.append({"type": "hook", "id": id, "at": hook_pos})
+	return true
 
-## Use a tool on the selected customer (or `uid`). Returns true when it did something useful.
-func use_tool(tool: String, uid: int = -1) -> bool:
-	if phase != "play" or not tools.has(tool):
-		return false
-	if float(jammed.get(tool, 0.0)) > 0.0:
-		events.append({"type": "jammed", "tool": tool})
-		return false
-	if float(cooldown.get(tool, 0.0)) > 0.0:
-		events.append({"type": "cooling", "tool": tool})
-		return false
-	if uid < 0:
-		uid = selected
-	var c = find(uid)
-	if c == null:
-		c = _most_urgent()
-		if c == null:
-			events.append({"type": "no_target", "tool": tool})
-			return false
-		selected = int(c["uid"])
-	cooldown[tool] = cd_max(tool)
-	if accepts(c, tool):
-		_answer(c, tool, false)
-		return true
-	# Not what they asked for: utility tools still do their side effect, others are mistakes.
-	match tool:
-		"coffee":
-			_coffee(c)
-			return true
-		"apology":
-			_apology(c)
-			return true
-		"reboot":
-			_reboot()
-			return true
-		"transfer":
-			if not c.get("vip", false):
-				events.append({"type": "transfer", "uid": int(c["uid"])})
-				_remove(c)
-				return true
-	_mistake(c, tool)
-	return false
+func release() -> void:
+	holding = false
+	if hook >= 0:
+		hook = -1
+		events.append({"type": "release", "speed": speed()})
 
 func choose_rewrite(rule: String) -> void:
 	if phase != "rewrite" or not rewrite_choices.has(rule):
@@ -269,25 +350,21 @@ func choose_rewrite(rule: String) -> void:
 	match rule:
 		"freeze":
 			rules["freeze"] = 8.0
-		"wild_stamp":
-			rules["wild_stamp"] = 12.0
+		"low_gravity":
+			rules["low_gravity"] = 12.0
 		"double_pay":
 			rules["double_pay"] = -1.0
-		"calm":
-			rules["calm"] = -1.0
-			for c in customers():
-				c["patience"] = c["max_patience"]
+		"free_coffee":
+			rules["free_coffee"] = 15.0
+			coffee = coffee_max
 		"auto_reply":
 			rules["auto_reply"] = 15.0
 			_auto["auto_reply"] = 0.5
 		"mass_resolve":
-			for c in customers():
-				if c.get("boss", false):
-					for i in 2:
-						if not c["needs"].is_empty():
-							_answer(c, String(c["needs"][0]), true)
-				else:
-					_complete(c)
+			for g in giants.duplicate():
+				for i in 2:
+					if find(int(g["uid"])) != null:
+						_auto_cut(g, "rule")
 
 ## Training/scripts: open the rewrite choice right now.
 func force_rewrite(choices: Array) -> void:
@@ -295,38 +372,31 @@ func force_rewrite(choices: Array) -> void:
 	rewrites_left = maxi(1, rewrites_left)
 	rewrite_choices = choices.duplicate()
 	phase = "rewrite"
+	holding = false
+	hook = -1
 	events.append({"type": "rewrite", "choices": rewrite_choices.duplicate()})
 
-## Training/scripts: put a specific customer at the counter.
-func spawn_customer(id: String, needs: Array = [], slot: int = -1) -> Dictionary:
-	if slot < 0:
-		slot = _free_slot()
-	if slot < 0:
-		return {}
-	var c := _make(id)
-	if not needs.is_empty():
-		c["needs"] = needs.duplicate()
-		c["orig"] = needs.duplicate()
-		c["total"] = needs.size()
-	slots[slot] = c
-	events.append({"type": "spawn", "uid": int(c["uid"]), "slot": slot})
-	if selected < 0 or find(selected) == null:
-		selected = int(c["uid"])
-	return c
+## Training/scripts: put a specific giant on the field. n = weak points (-1 = roll).
+func spawn_giant(id: String, x: float = -1.0, n: int = -1) -> Dictionary:
+	var g := _make(id, x if x >= 0.0 else W - 70.0, n)
+	giants.append(g)
+	events.append({"type": "spawn", "uid": int(g["uid"])})
+	return g
 
 # ---------------------------------------------------------------- time
 
 func tick(dt: float) -> void:
 	if phase != "play":
 		return
+	_acc += dt
+	while _acc >= STEP and phase == "play":
+		_acc -= STEP
+		_step(STEP)
+
+func _step(dt: float) -> void:
 	t += dt
-	for k in cooldown.keys():
-		cooldown[k] = maxf(0.0, float(cooldown[k]) - dt)
-	for k in jammed.keys():
-		if float(jammed[k]) > 0.0:
-			jammed[k] = maxf(0.0, float(jammed[k]) - dt)
-			if float(jammed[k]) <= 0.0:
-				events.append({"type": "unjam", "tool": k})
+	invuln = maxf(0.0, invuln - dt)
+	zip_cd = maxf(0.0, zip_cd - dt)
 	for r in rules.keys():
 		if float(rules[r]) > 0.0:
 			rules[r] = float(rules[r]) - dt
@@ -337,15 +407,14 @@ func tick(dt: float) -> void:
 		combo_t -= dt
 		if combo_t <= 0.0:
 			_break_combo("idle")
-	# Passive glitch.
-	if kind != "training":
-		var rate := 2.0 if has("overclock_chip") else 1.0
-		_add_glitch(rate * dt)
-	_tick_customers(dt)
-	_tick_helpers(dt)
+	_add_glitch(dt * (2.0 if has("overclock_chip") else 1.0) * (0.0 if kind == "training" else 1.0))
+	_step_player(dt)
+	_step_giants(dt)
+	_step_shots(dt)
+	_step_helpers(dt)
 	if not manual_spawn:
-		_tick_spawns(dt)
-	if not _quota_flag and quota_met() and kind != "boss":
+		_step_spawns(dt)
+	if not _quota_flag and kind != "boss" and kind != "training" and served >= quota_n:
 		_quota_flag = true
 		events.append({"type": "quota"})
 	if hp <= 0:
@@ -360,319 +429,414 @@ func tick(dt: float) -> void:
 		phase = "rewrite"
 		events.append({"type": "rewrite", "choices": rewrite_choices.duplicate()})
 
-func _tick_customers(dt: float) -> void:
-	var drain := (1.0 + 0.07 * (floor_n - 1)) * drain_scale
-	if glitch >= 60.0:
-		drain *= 1.2
-	if has("zen_plant"):
-		drain *= 0.8
-	if rules.has("calm"):
-		drain *= 0.7
-	if rules.has("freeze"):
-		drain = 0.0
-	for c in customers():
-		c["patience"] = float(c["patience"]) - dt * drain
-		c["age"] = float(c["age"]) + dt
-		if c.get("special", "") == "grows":
-			c["grow_t"] = float(c["grow_t"]) - dt
-			if float(c["grow_t"]) <= 0.0 and c["needs"].size() < 5:
-				c["grow_t"] = 5.0
-				var n: String = rng.pick(_need_pool())
-				c["needs"].append(n)
-				c["orig"].append(n)
-				c["total"] = int(c["total"]) + 1
-				events.append({"type": "grow", "uid": int(c["uid"]), "need": n})
-		if float(c["patience"]) <= 0.0:
-			_angry(c)
+func _step_player(dt: float) -> void:
+	var p0 := pos
+	if hook >= 0:
+		var ap = anchor_pos(hook)
+		if ap == null:
+			hook = -1
+			events.append({"type": "snap"})
+		else:
+			hook_pos = ap
+	var reel := pulling()
+	if reel:
+		var d := hook_pos - pos
+		var dist := d.length()
+		if dist > 1.0:
+			vel += d / dist * pull_force() * dt
+		if dist < 60.0:
+			vel *= 1.0 - 3.0 * dt
+		if not rules.has("free_coffee"):
+			coffee = maxf(0.0, coffee - DRAIN * (0.6 if has("energy_drink") else 1.0) * dt)
+	else:
+		var rg := Desk.tool_val("tank", "regen", tools["tank"]) * (2.0 if has("coffee_machine") else 1.0)
+		if on_ground:
+			rg *= 2.0
+		coffee = minf(coffee_max, coffee + rg * dt)
+	vel.y += gravity() * dt
+	vel *= 1.0 - 0.08 * dt
+	if vel.length() > MAX_SPEED:
+		vel = vel.normalized() * MAX_SPEED
+	pos += vel * dt
+	if hook >= 0:
+		var d2 := pos - hook_pos
+		var dist2 := d2.length()
+		if dist2 > rope_len and dist2 > 0.001:
+			var n := d2 / dist2
+			pos = hook_pos + n * rope_len
+			var radial := vel.dot(n)
+			if radial > 0.0:
+				vel -= n * radial
+		if reel:
+			rope_len = maxf(30.0, minf(rope_len, dist2))
+	# World bounds.
+	on_ground = false
+	if pos.y >= GROUND - PR:
+		pos.y = GROUND - PR
+		if vel.y > 0.0:
+			vel.y = 0.0
+		vel.x *= 1.0 - minf(1.0, 7.0 * dt)
+		on_ground = true
+	if pos.y < 20.0:
+		pos.y = 20.0
+		vel.y = maxf(vel.y, 0.0)
+	if pos.x < PR:
+		pos.x = PR
+		vel.x = absf(vel.x) * 0.3
+	elif pos.x > W - PR:
+		pos.x = W - PR
+		vel.x = -absf(vel.x) * 0.3
+	air_time = 0.0 if on_ground else air_time + dt
+	_check_cuts(p0, pos)
 
-func _tick_helpers(dt: float) -> void:
+func _check_cuts(a: Vector2, b: Vector2) -> void:
+	var s := speed()
+	var need := slash_speed()
+	for g in giants.duplicate():
+		if find(int(g["uid"])) == null:
+			continue
+		for p in g["points"]:
+			if not p["alive"]:
+				continue
+			p["cd"] = maxf(0.0, float(p["cd"]) - STEP)
+			if float(p["cd"]) > 0.0:
+				continue
+			var wp := point_pos(g, p)
+			if Geometry2D.get_closest_point_to_segment(wp, a, b).distance_to(wp) > PR + WR:
+				continue
+			if not point_visible(g, p):
+				continue
+			if not point_active(g, p):
+				p["cd"] = 0.6
+				events.append({"type": "order", "uid": int(g["uid"]), "at": wp})
+				continue
+			var req := need * (1.25 if p["armored"] else 1.0)
+			if s < req:
+				p["cd"] = 0.6
+				events.append({"type": "slow", "uid": int(g["uid"]), "at": wp, "speed": s, "need": req})
+				continue
+			_cut(g, p, s, need)
+			if find(int(g["uid"])) == null:
+				break
+
+func _cut(g: Dictionary, p: Dictionary, s: float, need: float) -> void:
+	var crit := s >= need * 1.6
+	var dmg := 1 + (1 if crit and has("stamp_ink") else 0)
+	p["hp"] = int(p["hp"]) - dmg
+	p["cd"] = 0.35
+	combo += 1
+	combo_t = COMBO_WINDOW
+	max_combo = maxi(max_combo, combo)
+	var k := clampf(s / need, 1.0, 2.0)
+	var m := CUT_SCORE * k * combo_mult() * glitch_mult() * (1.5 if crit else 1.0)
+	if has("speed_folder"):
+		m *= 1.0 + 0.5 * clampf((s - need) / need, 0.0, 1.0)
+	var pts := int(round(m))
+	score += pts
+	var killed := int(p["hp"]) <= 0
+	if killed:
+		p["alive"] = false
+	vel *= 0.94
+	events.append({"type": "cut", "uid": int(g["uid"]), "at": point_pos(g, p), "score": pts, "crit": crit, "killed": killed, "combo": combo})
+	if alive_points(g) == 0:
+		_resolve(g)
+
+func _auto_cut(g: Dictionary, src: String) -> void:
+	var target = next_ordered(g) if g["ordered"] else null
+	if target == null:
+		for p in g["points"]:
+			if p["alive"]:
+				target = p
+				break
+	if target == null:
+		return
+	target["hp"] = 0
+	target["alive"] = false
+	var pts := int(round(CUT_SCORE * glitch_mult()))
+	score += pts
+	events.append({"type": "auto", "uid": int(g["uid"]), "at": point_pos(g, target), "score": pts, "src": src})
+	if alive_points(g) == 0:
+		_resolve(g)
+
+func _resolve(g: Dictionary) -> void:
+	if g["boss"] and int(g["stage"]) < int(g["stages"]):
+		_boss_stage(g)
+		return
+	var path := maxf(1.0, float(g["x0"]) - BASE_X)
+	var frac := clampf((float(g["x"]) - BASE_X) / path, 0.0, 1.0)
+	var m := RESOLVE_SCORE * float(g["score"]) * combo_mult() * glitch_mult() * (1.0 + 0.5 * frac)
+	if g["vip"] and has("vip_card"):
+		m *= 1.5
+	var pts := int(round(m))
+	score += pts
+	best_customer = maxi(best_customer, pts)
+	var got := 3 + (3 if has("lucky_cat") else 0) + (4 if g["vip"] else 0)
+	pay += got
+	served += 2 if (g["vip"] and not g["boss"]) else 1
+	if has("smile"):
+		hp = mini(max_hp, hp + 1)
+	if g["boss"]:
+		boss_defeated = true
+	giants.erase(g)
+	events.append({"type": "resolve", "uid": int(g["uid"]), "id": g["id"], "x": float(g["x"]), "h": float(g["h"]), "score": pts, "pay": got, "combo": combo})
+
+func _boss_stage(g: Dictionary) -> void:
+	g["stage"] = int(g["stage"]) + 1
+	var n := 5
+	g["points"] = _roll_points(float(g["h"]), n, true, int(g["stage"]) >= 3)
+	g["total"] = n
+	g["x"] = minf(W - 120.0, float(g["x"]) + 150.0)
+	var pts := int(round(RESOLVE_SCORE * 2.0 * combo_mult() * glitch_mult()))
+	score += pts
+	events.append({"type": "stage", "uid": int(g["uid"]), "stage": int(g["stage"]), "score": pts})
+	for i in 2:
+		var c := _make("monday_clone", W - 60.0 - i * 120.0, 2)
+		giants.append(c)
+		events.append({"type": "spawn", "uid": int(c["uid"])})
+
+func _walk_speed(g: Dictionary) -> float:
+	if rules.has("freeze"):
+		return 0.0
+	var s := float(g["speed"]) * (1.08 + 0.07 * (floor_n - 1)) * walk_scale
+	if has("zen_plant"):
+		s *= 0.8
+	if g["vip"] and has("vip_card"):
+		s *= 0.75
+	if glitch >= 60.0:
+		s *= 1.15
+	return s
+
+func _step_giants(dt: float) -> void:
+	for g in giants.duplicate():
+		g["age"] = float(g["age"]) + dt
+		g["x"] = float(g["x"]) - _walk_speed(g) * dt
+		var h := float(g["h"])
+		if g.get("special", "") == "grows" and alive_points(g) > 0:
+			g["grow_t"] = float(g["grow_t"]) - dt
+			if float(g["grow_t"]) <= 0.0:
+				g["grow_t"] = 6.0
+				if alive_points(g) < 5:
+					_grow(g)
+		if attacks_on and not rules.has("freeze"):
+			_step_attack(g, dt)
+			if g.get("special", "") == "shoot":
+				_step_shooter(g, dt)
+		if float(g["x"]) - h * 0.3 <= BASE_X:
+			_stomp(g)
+
+func _step_attack(g: Dictionary, dt: float) -> void:
+	var h := float(g["h"])
+	if float(g["tele"]) > 0.0:
+		g["tele"] = float(g["tele"]) - dt
+		if float(g["tele"]) <= 0.0:
+			var zc := Vector2(float(g["x"]), GROUND) + Vector2(g["zone"])
+			events.append({"type": "swing", "uid": int(g["uid"]), "at": zc, "r": float(g["zone_r"])})
+			if pos.distance_to(zc) <= float(g["zone_r"]) + PR:
+				_hit_player(g, false, zc)
+			g["attack_t"] = _attack_cd(g)
+		return
+	var near := absf(pos.x - float(g["x"])) < h * 0.9 and pos.y > GROUND - h * 1.3
+	if not near:
+		return
+	g["attack_t"] = float(g["attack_t"]) - dt
+	if float(g["attack_t"]) <= 0.0:
+		var rel := pos - Vector2(float(g["x"]), GROUND)
+		g["zone"] = Vector2(clampf(rel.x, -0.45 * h, 0.45 * h), clampf(rel.y, -1.0 * h, -0.15 * h))
+		g["zone_r"] = h * (0.3 if not g["boss"] else 0.26)
+		g["tele"] = 1.0 * (1.5 if has("intern_helper") else 1.0)
+		g["tele_max"] = g["tele"]
+		events.append({"type": "warn", "uid": int(g["uid"])})
+
+func _attack_cd(g: Dictionary) -> float:
+	if g["boss"]:
+		return 3.6 + rng.randf() * 1.5
+	return maxf(3.8, 7.0 - 0.3 * floor_n) + rng.randf() * 2.0
+
+func _step_shooter(g: Dictionary, dt: float) -> void:
+	var h := float(g["h"])
+	if float(g["aim"]) > 0.0:
+		g["aim"] = float(g["aim"]) - dt
+		if float(g["aim"]) <= 0.0:
+			var from := Vector2(float(g["x"]), GROUND - h * 0.75)
+			var sp := 360.0 * (0.7 if has("intern_helper") else 1.0)
+			shots.append({"pos": from, "vel": (pos - from).normalized() * sp, "life": 3.5})
+			events.append({"type": "shoot", "uid": int(g["uid"]), "at": from})
+		return
+	g["shot_t"] = float(g["shot_t"]) - dt
+	if float(g["shot_t"]) <= 0.0 and absf(pos.x - float(g["x"])) < 650.0:
+		g["shot_t"] = 5.0 + rng.randf() * 1.5
+		g["aim"] = 0.7
+		events.append({"type": "aim", "uid": int(g["uid"])})
+
+func _step_shots(dt: float) -> void:
+	for s in shots.duplicate():
+		s["pos"] = Vector2(s["pos"]) + Vector2(s["vel"]) * dt
+		s["life"] = float(s["life"]) - dt
+		if Vector2(s["pos"]).distance_to(pos) < PR + 16.0:
+			shots.erase(s)
+			_hit_player(null, true, Vector2(s["pos"]))
+		elif float(s["life"]) <= 0.0 or Vector2(s["pos"]).y > GROUND:
+			shots.erase(s)
+
+func _step_helpers(dt: float) -> void:
 	for h in _auto.keys():
 		if h == "auto_reply" and not rules.has("auto_reply"):
 			continue
 		_auto[h] = float(_auto[h]) - dt
 		if float(_auto[h]) > 0.0:
 			continue
-		match h:
-			"auto_stamper":
-				_auto[h] = 6.0
-				_auto_answer("stamp", h)
-			"intern_helper":
-				_auto[h] = 8.0
-				_auto_answer("", h)
-			"auto_reply":
-				_auto[h] = 2.5
-				_auto_answer("", h)
+		_auto[h] = 8.0 if h == "auto_stamper" else 2.5
+		var g = _front_giant()
+		if g != null:
+			_auto_cut(g, h)
 
-func _auto_answer(tool: String, src: String) -> void:
+func _front_giant():
 	var best = null
-	for c in customers():
-		var ok: bool = (tool == "" and not c["needs"].is_empty()) or (tool != "" and accepts(c, tool))
-		if ok and (best == null or patience_frac(c) < patience_frac(best)):
-			best = c
-	if best == null:
-		return
-	var use := tool
-	if use == "":
-		use = String(best["needs"][0])
-	events.append({"type": "auto", "uid": int(best["uid"]), "tool": use, "src": src})
-	_answer(best, use, true)
+	for g in giants:
+		if best == null or float(g["x"]) < float(best["x"]):
+			best = g
+	return best
 
-func _tick_spawns(dt: float) -> void:
-	# Fixed arrivals (VIPs/boss) jump the line.
-	while not _schedule.is_empty() and t >= float(_schedule[0][0]):
-		var slot := _free_slot()
-		if slot < 0:
-			break
-		var e: Array = _schedule.pop_front()
-		_spawn(String(e[1]), slot)
+func _hit_player(g, small: bool, from: Vector2) -> void:
+	if invuln > 0.0 or phase != "play":
+		return
+	invuln = 1.3
+	var away := (pos - from).normalized()
+	if away == Vector2.ZERO:
+		away = Vector2(-1, 0)
+	if _forgive:
+		_forgive = false
+		events.append({"type": "forgiven", "at": pos})
+		return
+	mistakes += 1
+	var armor := Desk.tool_val("suit", "armor", tools["suit"])
+	var dmg := int(round((3.0 + floor_n * 0.3 if small else 5.0 + floor_n * 0.7) * armor))
+	_hurt(dmg)
+	if not has("overclock_chip"):
+		_add_glitch(GLITCH_HIT)
+	_break_combo("hit")
+	if hook >= 0:
+		hook = -1
+		events.append({"type": "snap"})
+	vel = away * 520.0 + Vector2(0, -260.0)
+	if g != null and g.get("special", "") == "armored":
+		for p in g["points"]:
+			if not p["alive"]:
+				p["alive"] = true
+				p["hp"] = int(p["max_hp"])
+				events.append({"type": "restore", "uid": int(g["uid"])})
+				break
+	events.append({"type": "hurt", "at": pos, "dmg": dmg, "small": small})
+
+func _stomp(g: Dictionary) -> void:
+	var n := 8 + floor_n + (6 if g["vip"] else 0)
+	if g["boss"]:
+		n = 20
+	if has("headphones"):
+		n = int(ceil(n * 0.5))
+	_hurt(n)
+	angry += 1
+	_add_glitch(GLITCH_STOMP)
+	_break_combo("stomp")
+	events.append({"type": "stomp", "uid": int(g["uid"]), "stress": n, "x": float(g["x"])})
+	if g["boss"]:
+		g["x"] = minf(W - 120.0, float(g["x"]) + 420.0)
+	else:
+		if hook >= 0 and hook >= 10000 and (hook - 10000) / 4 == int(g["uid"]):
+			hook = -1
+		giants.erase(g)
+
+func _step_spawns(dt: float) -> void:
+	for s in _schedule.duplicate():
+		if t >= float(s[0]):
+			_schedule.erase(s)
+			var g := _make(String(s[1]), W - 70.0, -1)
+			giants.append(g)
+			events.append({"type": "spawn", "uid": int(g["uid"])})
 	_spawn_t -= dt
 	if _spawn_t > 0.0:
 		return
-	var slot2 := _free_slot()
-	if slot2 < 0:
-		_spawn_t = 0.5
+	var cap := (3 + floor_n / 3) if kind != "boss" else 3
+	if giants.size() >= cap:
+		_spawn_t = 1.0
 		return
-	if t > duration - 3.0:
-		return
-	_spawn(_roll_customer(), slot2)
+	for g in giants:
+		if float(g["x"]) > W - 220.0:
+			_spawn_t = 0.8
+			return
 	_spawn_t = _spawn_interval()
+	var g2 := _make(_roll_giant(), W - 70.0, -1)
+	giants.append(g2)
+	events.append({"type": "spawn", "uid": int(g2["uid"])})
 
 func _spawn_interval() -> float:
-	var base := 2.6 - 0.1 * (floor_n - 1)
-	if kind == "boss":
-		base += 1.6
-	if windows > 3:
-		base -= 0.4
-	return maxf(1.3, base) * (0.8 + 0.4 * rng.randf())
+	var base := maxf(4.5, 8.5 - 0.5 * (floor_n - 1))
+	if kind == "elite":
+		base *= 1.1
+	elif kind == "boss":
+		base = 14.0
+	return base * (0.85 + rng.randf() * 0.3)
 
-func _roll_customer() -> String:
-	var w := {"monday_clone": 10, "late_notice": 3}
+func _roll_giant() -> String:
+	if kind == "boss":
+		return "monday_clone"
+	var w := {"monday_clone": 50, "late_notice": 18}
 	if floor_n >= 2:
-		w["intern"] = 3
-		w["yesterday"] = 2
+		w["intern"] = 16
+		w["yesterday"] = 16
 	if floor_n >= 3:
-		w["printer"] = 3
+		w["printer"] = 16
 	if floor_n >= 4:
-		w["shredder"] = 2
-	if kind == "boss":
-		w = {"monday_clone": 10, "late_notice": 3, "printer": 2, "shredder": 2}
-	return String(rng.weighted(w))
+		w["shredder"] = 14
+	return rng.weighted(w)
 
-# ---------------------------------------------------------------- internals
-
-func _free_slot() -> int:
-	var free := []
-	for i in slots.size():
-		if slots[i] == null:
-			free.append(i)
-	if free.is_empty():
-		return -1
-	return int(rng.pick(free))
-
-func _need_pool() -> Array:
-	var p := Desk.BASIC_NEEDS.duplicate()
-	if floor_n >= 3:
-		p.append("transfer")
-		p.append("reboot")
-	return p
-
-func _roll_needs(n: int) -> Array:
-	var pool := _need_pool()
+func _roll_points(h: float, n: int, ordered: bool, armored: bool) -> Array:
+	var spots := range(Desk.SPOTS.size())
+	rng.shuffle(spots)
 	var out := []
-	for i in n:
-		# Basic tools are more common than the cooldown-heavy ones.
-		var w := {}
-		for id in pool:
-			w[id] = 4 if (id == "stamp" or id == "form") else (2 if (id == "coffee" or id == "apology") else 1)
-		out.append(String(rng.weighted(w)))
+	for i in mini(n, spots.size()):
+		var sp: Vector2 = Desk.SPOTS[spots[i]]
+		var hpv := 2 if armored else 1
+		out.append({"ox": sp.x * h, "oy": sp.y * h, "hp": hpv, "max_hp": hpv, "armored": armored, "alive": true,
+			"order": i + 1, "icon": Desk.TICKET_ICONS[rng.randi_range(0, Desk.TICKET_ICONS.size() - 1)],
+			"phase": rng.randf() * 3.4, "cd": 0.0, "spot": spots[i]})
 	return out
 
-func _make(id: String) -> Dictionary:
+func _grow(g: Dictionary) -> void:
+	var used := {}
+	for p in g["points"]:
+		if p["alive"]:
+			used[int(p["spot"])] = true
+	var free := []
+	for i in Desk.SPOTS.size():
+		if not used.has(i):
+			free.append(i)
+	if free.is_empty():
+		return
+	var si: int = rng.pick(free)
+	var sp: Vector2 = Desk.SPOTS[si]
+	var h := float(g["h"])
+	g["points"].append({"ox": sp.x * h, "oy": sp.y * h, "hp": 1, "max_hp": 1, "armored": false, "alive": true,
+		"order": g["points"].size() + 1, "icon": "palm", "phase": 0.0, "cd": 0.0, "spot": si})
+	g["total"] = int(g["total"]) + 1
+	events.append({"type": "grow", "uid": int(g["uid"]), "at": point_pos(g, g["points"][-1])})
+
+func _make(id: String, x: float, n: int) -> Dictionary:
+	var info: Dictionary = Desk.CUSTOMERS[id]
 	_uid += 1
-	var d: Dictionary = Desk.CUSTOMERS[id]
-	var nr: Array = d["needs"]
-	var n := rng.randi_range(int(nr[0]), int(nr[1]))
-	if not d.get("vip", false) and floor_n >= 4 and rng.chance(0.15 + 0.06 * (floor_n - 4)):
-		n = mini(4, n + 1)
-	var needs := _roll_needs(n)
-	if d.get("special", "") == "copy" and not _last_needs.is_empty():
-		needs = _last_needs.duplicate()
-	var pat := float(d["patience"]) + 0.8 * float(needs.size() - 1)
-	if d.get("vip", false) and has("vip_card"):
-		pat += 5.0
-	var c := {"uid": _uid, "id": id, "needs": needs, "orig": needs.duplicate(), "total": needs.size(),
-		"patience": pat, "max_patience": pat, "age": 0.0, "ordered": d.get("ordered", false),
-		"vip": d.get("vip", false), "boss": d.get("boss", false), "special": d.get("special", ""),
-		"score": float(d["score"]), "stage": 1, "stages": int(d.get("stages", 1)), "forgiven": false,
-		"grow_t": 5.0}
-	if not c["vip"]:
-		_last_needs = needs.duplicate()
-	return c
-
-func _spawn(id: String, slot: int) -> void:
-	var c := _make(id)
-	slots[slot] = c
-	events.append({"type": "spawn", "uid": int(c["uid"]), "slot": slot})
-	if c["special"] == "jam":
-		var tool: String = rng.pick(["stamp", "form", "coffee", "apology"])
-		jammed[tool] = 4.0
-		events.append({"type": "jam", "tool": tool, "uid": int(c["uid"])})
-	if selected < 0 or find(selected) == null:
-		selected = int(c["uid"])
-
-func _answer(c: Dictionary, tool: String, auto: bool) -> void:
-	var needs: Array = c["needs"]
-	var n := 1
-	if tool == "stamp" or tool == "form":
-		n = int(tools.get(tool, 1))
-		if tool == "stamp" and has("stamp_ink"):
-			n = 99
-	var done := 0
-	var wild := rules.has("wild_stamp") and tool == "stamp"
-	while done < n and not needs.is_empty():
-		var idx := -1
-		if c["ordered"]:
-			if needs[0] == tool or wild:
-				idx = 0
-		else:
-			idx = needs.find(tool)
-			if idx < 0 and wild:
-				idx = 0
-		if idx < 0:
-			break
-		needs.remove_at(idx)
-		done += 1
-		if wild and done >= int(tools.get("stamp", 1)) and not has("stamp_ink"):
-			break
-	if done == 0:
-		return
-	if tool == "coffee":
-		_coffee(c)
-	elif tool == "apology":
-		_apology(c)
-	elif tool == "reboot":
-		_reboot()
-	combo_t = COMBO_WINDOW
-	events.append({"type": "answer", "uid": int(c["uid"]), "tool": tool, "n": done, "auto": auto})
-	if needs.is_empty():
-		if c["boss"] and int(c["stage"]) < int(c["stages"]):
-			_boss_stage(c)
-		else:
-			_complete(c)
-
-func _coffee(c: Dictionary) -> void:
-	c["patience"] = minf(float(c["max_patience"]), float(c["patience"]) + 0.25 * float(c["max_patience"]))
-	events.append({"type": "calm", "uid": int(c["uid"]), "amount": 0.25})
-
-func _apology(c: Dictionary) -> void:
-	for o in customers():
-		if o != c:
-			o["patience"] = minf(float(o["max_patience"]), float(o["patience"]) + 0.15 * float(o["max_patience"]))
-	events.append({"type": "calm_all", "uid": int(c["uid"])})
-
-func _reboot() -> void:
-	for k in jammed.keys():
-		if float(jammed[k]) > 0.0:
-			jammed[k] = 0.0
-			events.append({"type": "unjam", "tool": k})
-	_add_glitch(-10.0)
-
-func _boss_stage(c: Dictionary) -> void:
-	var gained := _score_for(c, int(c["total"]))
-	score += gained
-	c["stage"] = int(c["stage"]) + 1
-	var needs := _roll_needs(3 + int(c["stage"]))
-	c["needs"] = needs
-	c["orig"] = needs.duplicate()
-	c["total"] = needs.size()
-	c["patience"] = c["max_patience"]
-	combo += 1
-	max_combo = maxi(max_combo, combo)
-	events.append({"type": "stage", "uid": int(c["uid"]), "stage": int(c["stage"]), "score": gained})
-	# The boss calls in reinforcements.
-	for i in 2:
-		_schedule.push_front([t, "monday_clone"])
-
-func _score_for(c: Dictionary, needs_n: int) -> int:
-	var speed := 1.0 + 0.5 * patience_frac(c)
-	var s := BASE_SCORE * float(maxi(1, needs_n)) * float(c["score"]) * combo_mult() * speed * glitch_mult()
-	if has("speed_folder") and patience_frac(c) >= 0.5:
-		s *= 1.5
-	if c["vip"] and has("vip_card"):
-		s *= 1.5
-	return int(round(s))
-
-func _complete(c: Dictionary) -> void:
-	var gained := _score_for(c, int(c["total"]))
-	var mult := combo_mult()
-	score += gained
-	best_customer = maxi(best_customer, gained)
-	var coins := 10 if c["vip"] else 3
-	if has("lucky_cat"):
-		coins += 2
-	pay += coins
-	var worth := 3 if (c["vip"] and not c["boss"]) else 1
-	served += worth
-	combo += 1
-	combo_t = COMBO_WINDOW
-	max_combo = maxi(max_combo, combo)
-	if has("smile"):
-		hp = mini(max_hp, hp + 1)
-	if c["boss"]:
-		boss_defeated = true
-	events.append({"type": "complete", "uid": int(c["uid"]), "score": gained, "pay": coins, "combo": combo, "mult": mult, "vip": c["vip"]})
-	_remove(c)
-
-func _remove(c: Dictionary) -> void:
-	var i := slot_of(int(c["uid"]))
-	if i >= 0:
-		slots[i] = null
-	if selected == int(c["uid"]):
-		var nxt = _most_urgent()
-		selected = int(nxt["uid"]) if nxt != null else -1
-	if _spawn_t > 0.8:
-		_spawn_t = 0.8
-
-func _most_urgent():
-	var best = null
-	for c in customers():
-		if best == null or patience_frac(c) < patience_frac(best):
-			best = c
-	return best
-
-func _mistake(c: Dictionary, tool: String) -> void:
-	if has("undo_sticker") and not c["forgiven"]:
-		c["forgiven"] = true
-		events.append({"type": "forgiven", "uid": int(c["uid"]), "tool": tool})
-		return
-	mistakes += 1
-	c["patience"] = float(c["patience"]) - 0.25 * float(c["max_patience"])
-	if not has("overclock_chip"):
-		_add_glitch(GLITCH_MISTAKE)
-	events.append({"type": "wrong", "uid": int(c["uid"]), "tool": tool})
-	if c["special"] == "shred" and c["needs"].size() < c["orig"].size():
-		c["needs"] = c["orig"].duplicate()
-		events.append({"type": "shred", "uid": int(c["uid"])})
-	_break_combo("mistake")
-	if float(c["patience"]) <= 0.0:
-		_angry(c)
-
-func _angry(c: Dictionary) -> void:
-	var dmg := 5 + floor_n / 2
-	if c["vip"]:
-		dmg += 5
-	if has("headphones"):
-		dmg = maxi(1, dmg / 2)
-	_hurt(dmg)
-	angry += 1
-	_add_glitch(GLITCH_ANGRY)
-	_break_combo("angry")
-	if c["boss"]:
-		c["patience"] = c["max_patience"]
-		events.append({"type": "angry", "uid": int(c["uid"]), "stress": dmg, "stays": true})
-		return
-	events.append({"type": "angry", "uid": int(c["uid"]), "stress": dmg})
-	_remove(c)
+	var h := float(info["h"])
+	if n < 0:
+		n = rng.randi_range(int(info["points"][0]), int(info["points"][1]))
+		if not info.get("vip", false):
+			n += (1 if floor_n >= 4 else 0) + (1 if floor_n >= 8 else 0)
+	var ordered := bool(info.get("ordered", false))
+	var armored: bool = info.get("special", "") == "armored"
+	return {"uid": _uid, "id": id, "x": x, "x0": x, "h": h, "speed": float(info["speed"]), "score": float(info["score"]),
+		"special": info.get("special", ""), "vip": bool(info.get("vip", false)), "boss": bool(info.get("boss", false)),
+		"ordered": ordered, "stage": 1, "stages": int(info.get("stages", 1)),
+		"points": _roll_points(h, n, ordered, armored), "total": n, "age": 0.0,
+		"attack_t": 2.5 + rng.randf() * 2.0, "tele": 0.0, "tele_max": 1.1, "zone": Vector2.ZERO, "zone_r": 0.0,
+		"shot_t": 2.5, "aim": 0.0, "grow_t": 6.0}
 
 func _hurt(n: int) -> void:
 	hp -= n
@@ -694,15 +858,11 @@ func _tier_of(g: float) -> int:
 	return 0
 
 func _add_glitch(v: float) -> void:
-	var cap := 100.0
-	glitch = clampf(glitch + v, 0.0, cap)
+	glitch = clampf(glitch + v, 0.0, 100.0)
 	var tier := _tier_of(glitch)
 	if tier > glitch_tier:
 		glitch_tier = tier
 		events.append({"type": "glitch_tier", "tier": tier})
-		# Reality hiccups: the tool buttons swap places.
-		rng.shuffle(tool_order)
-		events.append({"type": "shuffle"})
 	elif tier < glitch_tier:
 		glitch_tier = tier
 
@@ -710,9 +870,11 @@ func _finish(why: String) -> void:
 	if phase == "done":
 		return
 	phase = "done"
+	holding = false
+	hook = -1
 	var met := quota_met()
 	var missing := 0
-	if not met and kind != "boss":
+	if not met and kind != "boss" and kind != "training":
 		missing = quota_n - served
 		_hurt(4 * missing)
 	elif not met and kind == "boss":

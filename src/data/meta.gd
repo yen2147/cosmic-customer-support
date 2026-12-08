@@ -18,19 +18,19 @@ const UNLOCKS := {
 	6: {"id": "overtime", "name": "加班模式", "name_en": "Overtime Mode",
 		"desc": "可選擇加班：每班業績目標 +1，獲得經驗 ×1.5。", "desc_en": "Optional: +1 quota every shift, XP ×1.5."},
 	7: {"id": "mug_start", "name": "專屬咖啡機", "name_en": "Personal Coffee Machine",
-		"desc": "每次值班開始就帶著咖啡機（咖啡、道歉冷卻減半）。", "desc_en": "Start every run with the Coffee Machine."},
+		"desc": "每次值班開始就帶著咖啡機（咖啡回復 ×2）。", "desc_en": "Start every run with the Coffee Machine."},
 }
 
 ## Interview specialties: a starting perk + a level-2 tool that define the run from the first customer.
 const TRACKS := {
-	"enforce": {"name": "快手處理", "name_en": "Speed Clerk", "perk": "stamp_ink", "tool": "stamp", "icon": "stamp", "rank": 1,
-		"pitch": "蓋章一次蓋完，衝高連段倍率。", "pitch_en": "Stamp everything at once. Chase huge combos."},
-	"negotiate": {"name": "溫柔安撫", "name_en": "Gentle Soother", "perk": "zen_plant", "tool": "apology", "icon": "palm", "rank": 1,
-		"pitch": "客戶不容易生氣，穩穩拿滿星。", "pitch_en": "Customers stay calm. Steady three-star shifts."},
-	"exploit": {"name": "系統漏洞", "name_en": "Exploit", "perk": "glitch_crystal", "tool": "reboot", "icon": "e404", "rank": 1,
-		"pitch": "崩壞越高分數越高，改寫宇宙規則。", "pitch_en": "Higher Glitch, higher score. Rewrite reality."},
-	"device": {"name": "自動化", "name_en": "Automation", "perk": "auto_stamper", "tool": "coffee", "icon": "vending", "rank": 2,
-		"pitch": "讓機器幫你處理客戶，越疊越強。", "pitch_en": "Machines serve customers for you."},
+	"enforce": {"name": "快刀處理", "name_en": "Speed Cutter", "perk": "stamp_ink", "tool": "blade", "icon": "stamp", "rank": 1,
+		"pitch": "飛得越快砍得越重，衝高連段倍率。", "pitch_en": "Fly faster, cut harder. Chase huge combos."},
+	"negotiate": {"name": "溫柔安撫", "name_en": "Gentle Soother", "perk": "zen_plant", "tool": "suit", "icon": "palm", "rank": 1,
+		"pitch": "巨人走得慢、你更耐打，穩穩拿滿星。", "pitch_en": "Giants walk slower and you take less damage."},
+	"exploit": {"name": "系統漏洞", "name_en": "Exploit", "perk": "glitch_crystal", "tool": "rope", "icon": "e404", "rank": 1,
+		"pitch": "崩壞越高分數越高，改寫物理法則。", "pitch_en": "Higher Glitch, higher score. Rewrite physics."},
+	"device": {"name": "自動化", "name_en": "Automation", "perk": "auto_stamper", "tool": "tank", "icon": "vending", "rank": 2,
+		"pitch": "讓機器幫你砍弱點，咖啡也更多。", "pitch_en": "Machines cut weak points for you; more coffee."},
 }
 
 static func rank_for(xp: int) -> int:

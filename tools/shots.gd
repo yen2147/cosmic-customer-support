@@ -3,7 +3,7 @@ extends SceneTree
 ##   SHOT_W=375 SHOT_H=812 SHOT_DIR=/tmp/shots godot --path . -s res://tools/shots.gd
 ## Window size = CSS pixels of the target device, so the PNGs show true on-screen text size.
 
-const Bot = preload("res://src/core/desk_bot.gd")
+const Bot = preload("res://src/core/swing_bot.gd")
 
 var step := 0
 var wait := 1.0
@@ -31,18 +31,16 @@ func _clear_overlays() -> void:
 	for c in main.overlay_layer.get_children():
 		c.queue_free()
 
-## Let the bot play the live desk for `secs` seconds of game time (fast-forward).
+## Let the bot play the live shift for `secs` seconds of game time (fast-forward).
+var _bot = null
 func _bot_play(ds, secs: float) -> void:
-	var r = load("res://src/core/rng.gd").new(4)
+	if _bot == null:
+		_bot = Bot.new(0.25, 30.0, 4, 0.85)
 	var t := 0.0
-	var wait_t := 0.0
 	while t < secs and ds.sh.phase == "play":
-		ds.sh.tick(0.05)
-		t += 0.05
-		wait_t -= 0.05
-		if wait_t <= 0.0:
-			wait_t = 0.42
-			Bot._act(ds.sh, r, 0.04)
+		_bot.update(ds.sh, 1.0 / 30.0)
+		ds.sh.tick(1.0 / 30.0)
+		t += 1.0 / 30.0
 	var keep := []
 	for e in ds.sh.events:
 		if e["type"] in ["end", "rewrite"]:
@@ -82,11 +80,8 @@ func _process(delta: float) -> bool:
 		4:
 			_shot("desk_play")
 			var ds = main.current
-			_bot_play(ds, 6.0)
-			var c = ds.sh.find(ds.sh.selected)
-			if c != null:
-				ds._on_tool("reboot" if not c["needs"].has("reboot") else "transfer")
-			wait = 0.15
+			_bot_play(ds, 2.3)
+			wait = 0.05
 		5:
 			_shot("desk_action")
 			var ds = main.current
@@ -132,7 +127,7 @@ func _process(delta: float) -> bool:
 			var ds = main.current
 			ds._close_modal()
 			ds._state = "play"
-			_bot_play(ds, 1.2)
+			_bot_play(ds, 8.0)
 			wait = 0.5
 		14:
 			_shot("desk_vip")
@@ -158,37 +153,52 @@ func _process(delta: float) -> bool:
 			wait = 0.8
 		18:
 			_shot("train1")
-			main.current._on_tool("stamp")
-			wait = 0.8
+			var ds = main.current
+			ds._on_press(ds._tr_anchor_hint())
+			ds.sh.tick(0.35)
+			ds._drain_events()
+			wait = 0.5
 		19:
 			_shot("train2")
-			main.current._tr_next()
+			var ds = main.current
+			ds._on_release()
+			ds._drain_events()
+			ds.sh.tick(0.1)
 			wait = 0.8
 		20:
 			_shot("train3")
 			var ds = main.current
-			ds._on_window(2)
+			var g = ds.sh.find(ds._tr_g)
+			for p in g["points"]:
+				ds.sh.pos = ds.sh.point_pos(g, p) - Vector2(40, 0)
+				ds.sh.vel = Vector2(900, 0)
+				ds.sh.tick(0.05)
 			ds._drain_events()
-			for t in ["stamp", "form", "coffee"]:
-				ds._on_tool(t)
-				ds._drain_events()
 			wait = 0.8
 		21:
-			_shot("train6")
-			main.current._tr_next()
-			wait = 0.8
-		22:
-			_shot("train7")
-			main.current._tr_next()
-			_clear_overlays()
+			_shot("train4")
 			var ds = main.current
-			for t in ["coffee", "stamp", "form"]:
-				ds._on_tool(t)
-				ds._drain_events()
-			wait = 0.8
+			var g = ds.sh.find(ds._tr_g)
+			for p in g["points"]:
+				ds.sh.pos = ds.sh.point_pos(g, p) - Vector2(40, 0)
+				ds.sh.vel = Vector2(900, 0)
+				ds.sh.tick(0.05)
+			ds._drain_events()
+			wait = 0.6
+		22:
+			var ds = main.current
+			var g = ds.sh.find(ds._tr_g)
+			ds.sh.pos = Vector2(float(g["x"]), ds.sh.GROUND - 120.0)
+			ds.sh.vel = Vector2.ZERO
+			g["attack_t"] = 0.0
+			ds.sh.tick(0.5)
+			ds._drain_events()
+			wait = 0.15
 		23:
-			_shot("train9")
-			main.current._tr_next()
+			_shot("train5_swat")
+			var ds = main.current
+			ds._tr = 7
+			ds._tr_next()
 			wait = 0.8
 		24:
 			_shot("train_rewrite")

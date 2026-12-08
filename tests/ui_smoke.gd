@@ -37,19 +37,19 @@ func _process(delta: float) -> bool:
 		2:
 			print("screen: ", main.current_name)
 			var ds = main.current
-			# skip the intro, serve customers for a few seconds
+			# skip the intro, let the bot swing for a few seconds through the real screen input
 			ds._close_modal()
 			ds._state = "play"
-			for i in 120:
+			var bot = load("res://src/core/swing_bot.gd").new(0.25, 30.0, 3, 0.9)
+			for i in 300:
+				bot.update(ds.sh, 0.05)
 				ds.sh.tick(0.05)
-				var c = ds.sh.find(ds.sh.selected)
-				if c != null and not c["needs"].is_empty():
-					ds._on_tool(String(c["needs"][0]))
 				ds._drain_events()
-			ds._on_window(0)
-			ds._on_tool("form")
+			ds._on_press(ds.sh.anchors_static[1])
+			ds.sh.tick(0.1)
+			ds._on_release()
 			ds._drain_events()
-			print("desk served ", ds.sh.served, " score ", ds.sh.score)
+			print("swing served ", ds.sh.served, " score ", ds.sh.score)
 			wait = 0.6
 		3:
 			main.current._show_help()
@@ -134,6 +134,12 @@ func _process(delta: float) -> bool:
 			print("screen: ", main.current_name, " training=", G.training)
 			var ds = main.current
 			ds._tr_next()
+			ds._on_press(ds.sh.anchors_static[2])
+			ds.sh.tick(0.2)
+			ds._drain_events()
+			ds._on_release()
+			ds._drain_events()
+			print("training step ", ds._tr)
 			wait = 0.5
 		21:
 			G.finish_training(false)

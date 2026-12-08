@@ -10,7 +10,7 @@ const Events = preload("res://src/data/events.gd")
 const Shift = preload("res://src/core/shift.gd")
 const Meta = preload("res://src/data/meta.gd")
 
-const VERSION := 2
+const VERSION := 3
 const START_SANITY := 50
 const STAR_GOLD := [0, 6, 14, 24]
 

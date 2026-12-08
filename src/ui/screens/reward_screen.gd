@@ -43,7 +43,7 @@ func build() -> void:
 	if params.get("boss", false):
 		choices = []
 	if not choices.is_empty():
-		var hint := "Pick 1: a new perk or a tool upgrade" if en else "選 1 個：新的辦公小物，或升級工具"
+		var hint := "Pick 1: a new perk or a gear upgrade" if en else "選 1 個：新的辦公小物，或升級裝備"
 		if stars >= 3:
 			hint += "  (3★: better odds!)" if en else "（三星：稀有機率提升！）"
 		var hl := UI.wrap_label(hint, 20, UI.C_TEXT)

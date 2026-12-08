@@ -27,7 +27,7 @@ func build() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(title)
-	vb.add_child(UI.label("Your specialty gives a perk + a Lv2 tool, and rewards lean that way." if en else "專長會給你 1 個辦公小物 + 1 個 Lv2 工具，之後的獎勵也會偏向它。", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("Your specialty gives a perk + a Lv2 gear, and rewards lean that way." if en else "專長會給你 1 個辦公小物 + 1 個 Lv2 裝備，之後的獎勵也會偏向它。", 16, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	var grid := GridContainer.new()
 	grid.columns = 4 if Platform.landscape else 2
 	grid.add_theme_constant_override("h_separation", 10)

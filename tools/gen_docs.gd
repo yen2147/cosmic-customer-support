@@ -1,5 +1,5 @@
 extends SceneTree
-## Generates docs/DATA.md (tools, customers, perks, rewrite rules, events) straight from the game data,
+## Generates docs/DATA.md (gear, giants, perks, rewrite rules, events) straight from the game data,
 ## and exports every pixel-art sprite/icon to docs/art/*.png (4x, nearest).
 ## Usage: godot --headless --path . -s res://tools/gen_docs.gd
 
@@ -29,21 +29,21 @@ func _cell(s: String) -> String:
 	return s.replace("\n", "<br>").replace("|", "\\|")
 
 func _tools(md: PackedStringArray) -> void:
-	md.append("## 工具 Tools（%d 個）\n" % Desk.TOOLS.size())
-	md.append("| ID | 名稱 | English | 冷卻 Lv1/2/3（秒） | 說明 |")
-	md.append("|---|---|---|---|---|")
+	md.append("## 裝備 Gear（%d 件）\n" % Desk.TOOLS.size())
+	md.append("| ID | 名稱 | English | 說明 |")
+	md.append("|---|---|---|---|")
 	for id in Desk.TOOL_ORDER:
 		var t: Dictionary = Desk.TOOLS[id]
-		md.append("| `%s` | %s | %s | %s | %s |" % [id, t["name"], t["name_en"], "/".join(t["cd"].map(func(x): return str(x))), _cell(t["desc"])])
+		md.append("| `%s` | %s | %s | %s |" % [id, t["name"], t["name_en"], _cell(t["desc"])])
 	md.append("")
 
 func _customers(md: PackedStringArray) -> void:
-	md.append("## 客戶 Customers（%d 種）\n" % Desk.CUSTOMERS.size())
-	md.append("| ID | 名稱 | English | 耐心（秒） | 需求數 | 分數倍率 | 特性 |")
-	md.append("|---|---|---|---|---|---|---|")
+	md.append("## 巨人 Giants（%d 種）\n" % Desk.CUSTOMERS.size())
+	md.append("| ID | 名稱 | English | 身高 | 走速 px/s | 弱點數 | 分數倍率 | 特性 |")
+	md.append("|---|---|---|---|---|---|---|---|")
 	for id in Desk.CUSTOMERS:
 		var c: Dictionary = Desk.CUSTOMERS[id]
-		md.append("| `%s` | %s | %s | %s | %d–%d | ×%s | %s |" % [id, c["name"], c["name_en"], str(c["patience"]), int(c["needs"][0]), int(c["needs"][1]), str(c["score"]), _cell(c["tip"])])
+		md.append("| `%s` | %s | %s | %d | %d | %d–%d | ×%s | %s |" % [id, c["name"], c["name_en"], int(c["h"]), int(c["speed"]), int(c["points"][0]), int(c["points"][1]), str(c["score"]), _cell(c["tip"])])
 	md.append("")
 
 func _perks(md: PackedStringArray) -> void:

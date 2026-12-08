@@ -23,8 +23,8 @@ func build() -> void:
 		Game.node_done(), 24, Color("2f6f5a"))
 	heal_btn.custom_minimum_size = Vector2(0, 76)
 	vb.add_child(heal_btn)
-	var up_btn := UI.button("Practise a tool (upgrade 1)" if en else "練習工具（升級 1 個）", func():
-		tool_picker("Upgrade which tool?" if en else "要升級哪個工具？", func(tid: String):
+	var up_btn := UI.button("Tune your gear (upgrade 1)" if en else "保養裝備（升級 1 個）", func():
+		tool_picker("Upgrade which gear?" if en else "要升級哪個裝備？", func(tid: String):
 			if tid != "":
 				Game.run.upgrade_tool(tid)
 				Audio.sfx("buff")
