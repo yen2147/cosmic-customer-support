@@ -5,4 +5,10 @@ out=$(godot --headless --path . -s res://tests/run_tests.gd 2>&1)
 code=$?
 echo "$out" | grep -v "main.tscn\|resource_format_text\|resource_loader"
 if echo "$out" | grep -q "SCRIPT ERROR"; then echo "!! script errors detected"; exit 1; fi
-exit $code
+[ $code -ne 0 ] && exit $code
+# 3D prototype: bot play-through must finish with no script errors
+p3=$(godot --headless --fixed-fps 60 --path . -s res://tests/proto3d_test.gd 2>&1)
+p3code=$?
+echo "$p3" | grep "^P3"
+if echo "$p3" | grep -q "SCRIPT ERROR"; then echo "!! 3D script errors detected"; exit 1; fi
+exit $p3code

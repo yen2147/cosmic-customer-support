@@ -1,0 +1,301 @@
+extends Control
+## Screen hosting the 3D prototype: SubViewport with the world, HUD on top, and all input
+## (mouse-look with pointer lock, keyboard, or touch joystick + buttons).
+
+const UI = preload("res://src/ui/ui.gd")
+const DreamWorld = preload("res://src/proto3d/world3d.gd")
+const Hud3D = preload("res://src/proto3d/hud3d.gd")
+
+const MOUSE_SENS := 0.0028
+const TOUCH_SENS := 0.0065
+
+var params: Dictionary = {}
+var world
+var hud
+var container: SubViewportContainer
+var viewport: SubViewport
+var overlay: Control = null
+var captured := false
+var touch_mode := false
+var joy_id := -1
+var joy_origin := Vector2.ZERO
+var joy_vec := Vector2.ZERO
+var look_ids := {}            # touch index -> last position
+var btn_touch := {}           # touch index -> button id
+var btn_down := {}            # button id -> bool
+var _drag_look := false
+var _press_pos := Vector2.ZERO
+var _end_shown := false
+var _end_t := 0.0
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	touch_mode = Platform.is_touch and (Platform.is_mobile or not Platform.is_desktop)
+	if Platform.is_mobile:
+		touch_mode = true
+	var au = get_node_or_null("/root/Audio")
+	if au != null:
+		au.music("battle")
+	container = SubViewportContainer.new()
+	container.stretch = true
+	container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UI.full_rect(container)
+	add_child(container)
+	viewport = SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.handle_input_locally = false
+	viewport.audio_listener_enable_3d = true
+	if not Platform.is_mobile:
+		viewport.msaa_3d = Viewport.MSAA_2X
+	container.add_child(viewport)
+	world = DreamWorld.new()
+	viewport.add_child(world)
+	hud = Hud3D.new()
+	hud.world = world
+	hud.screen = self
+	UI.full_rect(hud)
+	add_child(hud)
+	resized.connect(_on_resized)
+	_on_resized()
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func rebuild() -> void:
+	_on_resized()
+
+func _on_resized() -> void:
+	if world != null and world.camera != null:
+		world.camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
+
+# ------------------------------------------------------------------ per-frame input
+
+func _process(dt: float) -> void:
+	if world == null:
+		return
+	var now_captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if captured and not now_captured and world.running and world.phase == "play":
+		_pause()
+	captured = now_captured
+	var mv := Vector2.ZERO
+	var gas := false
+	var hook := false
+	if touch_mode:
+		mv = Vector2(joy_vec.x, -joy_vec.y)
+		gas = btn_down.get("gas", false)
+		hook = btn_down.get("hook", false)
+	if overlay == null:
+		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+			mv.y += 1.0
+		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+			mv.y -= 1.0
+		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+			mv.x -= 1.0
+		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+			mv.x += 1.0
+		gas = gas or Input.is_physical_key_pressed(KEY_SPACE)
+		hook = hook or Input.is_physical_key_pressed(KEY_E) or (captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	world.inp["move"] = mv.limit_length(1.0)
+	world.inp["gas"] = gas
+	world.inp["hook"] = hook
+	if world.phase in ["won", "lost"]:
+		_end_t += dt
+		if _end_t > 2.2 and not _end_shown:
+			_end_shown = true
+			_show_end()
+
+func _input(event: InputEvent) -> void:
+	if world == null:
+		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		touch_mode = true
+		if overlay == null:
+			_touch(event)
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_ESCAPE:
+				if overlay != null and world.phase == "play":
+					_resume()
+				elif overlay == null:
+					_pause()
+				get_viewport().set_input_as_handled()
+				return
+			KEY_H:
+				hud.show_help = not hud.show_help
+		if overlay != null:
+			return
+		match event.physical_keycode:
+			KEY_SHIFT:
+				world.inp["dash"] = true
+			KEY_F, KEY_TAB, KEY_Q:
+				world.inp["lock"] = true
+			KEY_J, KEY_K:
+				world.inp["slash"] = true
+		if event.physical_keycode == KEY_TAB:
+			get_viewport().set_input_as_handled()
+		return
+	if overlay != null:
+		return
+	if event is InputEventMouseButton:
+		touch_mode = false
+		if event.pressed:
+			if not captured:
+				_press_pos = event.position
+				_drag_look = true
+				return
+			match event.button_index:
+				MOUSE_BUTTON_LEFT:
+					world.inp["slash"] = true
+				MOUSE_BUTTON_MIDDLE:
+					world.inp["lock"] = true
+		else:
+			if not captured and _drag_look:
+				_drag_look = false
+				if event.button_index == MOUSE_BUTTON_LEFT and event.position.distance_to(_press_pos) < 8.0 and world.phase == "play":
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseMotion:
+		if captured:
+			world.add_look(event.relative.x * MOUSE_SENS, event.relative.y * MOUSE_SENS)
+		elif _drag_look:
+			world.add_look(event.relative.x * MOUSE_SENS * 1.4, event.relative.y * MOUSE_SENS * 1.4)
+
+# ------------------------------------------------------------------ touch
+
+func buttons() -> Array:
+	var S := size
+	var r: float = S.x - Platform.safe["right"]
+	var b: float = S.y - Platform.safe["bottom"]
+	var k := clampf(minf(S.x, S.y) / 560.0, 0.75, 1.3)
+	return [
+		{"id": "hook", "label": "鉤", "pos": Vector2(r - 95 * k, b - 105 * k), "r": 54.0 * k, "col": Color(0.4, 0.9, 1.0)},
+		{"id": "slash", "label": "斬", "pos": Vector2(r - 215 * k, b - 70 * k), "r": 44.0 * k, "col": Color(1.0, 0.8, 0.35)},
+		{"id": "gas", "label": "噴", "pos": Vector2(r - 80 * k, b - 230 * k), "r": 40.0 * k, "col": Color(0.6, 1.0, 0.8)},
+		{"id": "dash", "label": "閃", "pos": Vector2(r - 200 * k, b - 185 * k), "r": 38.0 * k, "col": Color(0.8, 0.6, 1.0)},
+		{"id": "lock", "label": "鎖", "pos": Vector2(r - 60 * k, b - 335 * k), "r": 32.0 * k, "col": Color(1.0, 0.6, 0.5)},
+		{"id": "pause", "label": "II", "pos": Vector2(r - 40, Platform.safe["top"] + 120.0), "r": 24.0, "col": Color(1, 1, 1)},
+	]
+
+func _button_at(p: Vector2) -> String:
+	for b in buttons():
+		if p.distance_to(b["pos"]) <= float(b["r"]) * 1.15:
+			return b["id"]
+	return ""
+
+func _touch(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		var idx: int = e.index
+		if e.pressed:
+			var bid := _button_at(e.position)
+			if bid != "":
+				btn_touch[idx] = bid
+				btn_down[bid] = true
+				match bid:
+					"slash": world.inp["slash"] = true
+					"dash": world.inp["dash"] = true
+					"lock": world.inp["lock"] = true
+					"pause": _pause()
+			elif e.position.x < size.x * 0.42 and joy_id < 0:
+				joy_id = idx
+				joy_origin = e.position
+				joy_vec = Vector2.ZERO
+			else:
+				look_ids[idx] = e.position
+		else:
+			if btn_touch.has(idx):
+				btn_down[btn_touch[idx]] = false
+				btn_touch.erase(idx)
+			if idx == joy_id:
+				joy_id = -1
+				joy_vec = Vector2.ZERO
+			look_ids.erase(idx)
+	elif e is InputEventScreenDrag:
+		var idx2: int = e.index
+		if idx2 == joy_id:
+			joy_vec = ((e.position - joy_origin) / 62.0).limit_length(1.0)
+		elif look_ids.has(idx2):
+			var last: Vector2 = look_ids[idx2]
+			var d: Vector2 = e.position - last
+			look_ids[idx2] = e.position
+			world.add_look(d.x * TOUCH_SENS, d.y * TOUCH_SENS)
+
+# ------------------------------------------------------------------ overlays
+
+func _panel(title: String, lines: Array, btns: Array) -> void:
+	if overlay != null:
+		overlay.queue_free()
+	overlay = Control.new()
+	UI.full_rect(overlay)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.08, 0.72)
+	UI.full_rect(dim)
+	overlay.add_child(dim)
+	var cc := CenterContainer.new()
+	UI.full_rect(cc)
+	overlay.add_child(cc)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	cc.add_child(vb)
+	vb.add_child(UI.label(title, 40, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	for l in lines:
+		vb.add_child(UI.label(l, 20, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	for b in btns:
+		var bt := UI.button(b[0], b[1], 24, b[2] if b.size() > 2 else Color("3a2f5a"))
+		bt.custom_minimum_size = Vector2(300, 52)
+		bt.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		vb.add_child(bt)
+
+func _pause() -> void:
+	if overlay != null or world.phase != "play":
+		return
+	world.running = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	captured = false
+	btn_down.clear()
+	btn_touch.clear()
+	joy_id = -1
+	joy_vec = Vector2.ZERO
+	_panel("暫停", ["3D 試玩版 · 夢境守望者"], [
+		["繼續", _resume, Color("2f6f5a")],
+		["重新開始", _restart],
+		["回到標題", _to_title],
+	])
+
+func _resume() -> void:
+	if overlay != null:
+		overlay.queue_free()
+		overlay = null
+	world.running = true
+	if not touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _show_end() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var won: bool = world.phase == "won"
+	var t := int(world.play_time)
+	_panel("天亮了！眠城守住了" if won else "守夜失敗……", [
+		"時間 %d:%02d · 淨化 %d 隻巨夢" % [t / 60, t % 60, world.kills],
+		"最高連斬 %d · 完美閃避 %d 次 · 最高速度 %d m/s" % [world.best_combo, world.perfects, int(world.max_speed)],
+		"夢燈塔剩餘 %d%%" % int(world.tower_hp),
+	], [
+		["再玩一次", _restart, Color("2f6f5a")],
+		["回到標題", _to_title],
+	])
+
+func _restart() -> void:
+	Engine.time_scale = 1.0
+	if Game.main != null:
+		Game.main.show_screen("proto3d", {})
+
+func _to_title() -> void:
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if Game.main != null:
+		Game.main.show_screen("title", {})

@@ -12,6 +12,7 @@ const SCREENS := {
 	"event": "res://src/ui/screens/event_screen.gd",
 	"result": "res://src/ui/screens/result_screen.gd",
 	"draft": "res://src/ui/screens/draft_screen.gd",
+	"proto3d": "res://src/proto3d/proto3d_screen.gd",
 }
 
 var screen_layer: Control
@@ -53,7 +54,14 @@ func _ready() -> void:
 	_glitch_mat.set_meta("rect", gr)
 	Platform.layout_changed.connect(_on_layout)
 	get_tree().auto_accept_quit = false
-	show_screen("title", {})
+	show_screen("proto3d" if _wants_3d() else "title", {})
+
+## Web: index.html?mode=3d opens the 3D prototype directly.
+func _wants_3d() -> bool:
+	if not OS.has_feature("web"):
+		return OS.get_environment("DREAM_3D") == "1"
+	var q = JavaScriptBridge.eval("window.location.search", true)
+	return q is String and String(q).contains("3d")
 
 func show_screen(screen_name: String, params: Dictionary) -> void:
 	if current != null:

@@ -1,0 +1,402 @@
+extends Node3D
+## A giant nightmare for the 3D prototype. Walks to the lighthouse, telegraphs attacks on the
+## player with a red danger bubble, and carries glowing weak points (cores) on its back.
+
+const Kit = preload("res://src/proto3d/kit3d.gd")
+
+const KINDS := {
+	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 18, "tower": 4,
+		"body": Color(0.20, 0.16, 0.30), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
+	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 14, "tower": 3,
+		"body": Color(0.24, 0.15, 0.10), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
+	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 28, "tower": 10,
+		"body": Color(0.08, 0.07, 0.18), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
+}
+
+var world = null
+var kind := "sheep"
+var info: Dictionary
+var H := 16.0
+var speed := 3.0
+var state := "walk"          # walk | windup | strike | recover | stun | tower | dead
+var st_t := 0.0
+var attack_cd := 2.0
+var tower_cd := 2.0
+var attack_kind := "swipe"   # swipe | stomp
+var target_point := Vector3.ZERO
+var danger_r := 5.0
+var cores: Array = []        # [{node, hp, max, alive, order}]
+var mat: ShaderMaterial
+var flash := 0.0
+var walk_ph := 0.0
+var dead_t := 0.0
+var body: StaticBody3D
+var danger: MeshInstance3D
+var danger_mat: ShaderMaterial
+
+var hips: Node3D
+var torso: Node3D
+var head: Node3D
+var arm_l: Node3D
+var arm_r: Node3D
+var leg_l: Node3D
+var leg_r: Node3D
+var strike_arm: Node3D
+
+func setup(w, k: String) -> void:
+	world = w
+	kind = k
+	info = KINDS[k]
+	H = float(info["h"]) * randf_range(0.92, 1.1)
+	speed = float(info["speed"]) * randf_range(0.9, 1.1)
+	attack_cd = randf_range(1.5, 3.0)
+	_build()
+
+func _part(parent: Node3D, mesh: Mesh, pos: Vector3, m: Material = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = m if m != null else mat
+	parent.add_child(mi)
+	return mi
+
+func _capsule(r: float, h: float) -> CapsuleMesh:
+	var c := CapsuleMesh.new()
+	c.radius = r
+	c.height = maxf(h, r * 2.0 + 0.01)
+	c.radial_segments = 10
+	c.rings = 3
+	return c
+
+func _sphere(r: float, hh: float = -1.0) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0 if hh < 0.0 else hh
+	s.radial_segments = 12
+	s.rings = 6
+	return s
+
+func _build() -> void:
+	mat = Kit.shader_mat(Kit.GIANT_SHADER, "giant")
+	mat.set_shader_parameter("body", info["body"])
+	mat.set_shader_parameter("rim", info["rim"])
+	var leg_len := H * 0.44
+	var torso_h := H * 0.34
+	var hr := H * 0.085
+	hips = Node3D.new()
+	hips.position = Vector3(0, leg_len, 0)
+	add_child(hips)
+	for side in [-1, 1]:
+		var leg := Node3D.new()
+		leg.position = Vector3(side * H * 0.09, 0, 0)
+		hips.add_child(leg)
+		_part(leg, _capsule(H * 0.06, leg_len), Vector3(0, -leg_len * 0.5, 0))
+		_part(leg, _sphere(H * 0.07, H * 0.06), Vector3(0, -leg_len + H * 0.02, -H * 0.03))
+		if side < 0:
+			leg_l = leg
+		else:
+			leg_r = leg
+	torso = Node3D.new()
+	hips.add_child(torso)
+	var tm := _capsule(H * 0.15, torso_h)
+	var tmi := _part(torso, tm, Vector3(0, torso_h * 0.5, 0))
+	tmi.scale = Vector3(1.15, 1.0, 0.75)
+	var sh_y := torso_h * 0.86
+	for side in [-1, 1]:
+		var arm := Node3D.new()
+		arm.position = Vector3(side * H * 0.2, sh_y, 0)
+		torso.add_child(arm)
+		_part(arm, _sphere(H * 0.07), Vector3.ZERO)
+		_part(arm, _capsule(H * 0.05, H * 0.42), Vector3(side * H * 0.02, -H * 0.2, 0))
+		_part(arm, _sphere(H * 0.065), Vector3(side * H * 0.02, -H * 0.42, 0))
+		if side < 0:
+			arm_l = arm
+		else:
+			arm_r = arm
+	head = Node3D.new()
+	head.position = Vector3(0, torso_h + hr * 0.8, -H * 0.01)
+	torso.add_child(head)
+	_part(head, _sphere(hr), Vector3.ZERO)
+	var eye_m := Kit.glow(info["eye"], 3.0)
+	for side in [-1, 1]:
+		_part(head, _sphere(hr * 0.17), Vector3(side * hr * 0.4, hr * 0.15, -hr * 0.88), eye_m)
+	match kind:
+		"sheep":
+			var wool := Kit.shader_mat(Kit.GIANT_SHADER, "giant")
+			wool.set_shader_parameter("body", Color(0.42, 0.38, 0.55))
+			wool.set_shader_parameter("rim", Color(0.9, 0.85, 1.0))
+			for i in 9:
+				var a := TAU * i / 9.0
+				_part(torso, _sphere(H * 0.09), Vector3(cos(a) * H * 0.13, torso_h * (0.35 + 0.5 * fmod(i * 0.37, 1.0)), sin(a) * H * 0.09), wool)
+			for side in [-1, 1]:
+				var horn := _part(head, _capsule(hr * 0.22, hr * 1.2), Vector3(side * hr * 0.9, hr * 0.5, 0), wool)
+				horn.rotation = Vector3(0.4, 0, side * 0.9)
+		"clock":
+			var brass := Kit.flat(Color(0.8, 0.6, 0.25), 0.4, 0.4)
+			for side in [-1, 1]:
+				_part(head, _sphere(hr * 0.45), Vector3(side * hr * 0.75, hr * 0.95, 0), brass)
+			var face := _part(torso, CylinderMesh.new(), Vector3(0, torso_h * 0.55, -H * 0.11), Kit.glow(Color(0.95, 0.9, 0.7), 1.2))
+			var cm: CylinderMesh = face.mesh
+			cm.top_radius = H * 0.09
+			cm.bottom_radius = H * 0.09
+			cm.height = H * 0.01
+			face.rotation = Vector3(PI / 2, 0, 0)
+		"king":
+			var gold := Kit.glow(Color(1.0, 0.8, 0.35), 1.6)
+			for i in 7:
+				var a := TAU * i / 7.0
+				var cmesh := CylinderMesh.new()
+				cmesh.top_radius = 0.0
+				cmesh.bottom_radius = hr * 0.16
+				cmesh.height = hr * 0.8
+				cmesh.radial_segments = 5
+				_part(head, cmesh, Vector3(cos(a) * hr * 0.7, hr * 0.95, sin(a) * hr * 0.7), gold)
+			var cape := _part(torso, BoxMesh.new(), Vector3(0, torso_h * 0.45, H * 0.12))
+			var bm: BoxMesh = cape.mesh
+			bm.size = Vector3(H * 0.36, torso_h * 1.25, H * 0.02)
+			cape.rotation = Vector3(-0.15, 0, 0)
+	# weak points (cores) on the back
+	var star := Kit.star_mesh(H * 0.045, H * 0.012)
+	var core_m := Kit.glow(Color(1.0, 0.82, 0.3), 3.5)
+	var spots := [[head, Vector3(0, -hr * 0.55, hr * 0.95), 1]]
+	if kind == "king":
+		spots = [[arm_l, Vector3(0, H * 0.02, H * 0.06), 0], [arm_r, Vector3(0, H * 0.02, H * 0.06), 0], [head, Vector3(0, -hr * 0.55, hr * 0.95), 1]]
+	for s in spots:
+		var cn := MeshInstance3D.new()
+		cn.mesh = star
+		cn.material_override = core_m
+		cn.position = s[1]
+		(s[0] as Node3D).add_child(cn)
+		var hp := int(info["hp"]) if s[2] == 1 or kind != "king" else 120
+		cores.append({"node": cn, "hp": hp, "max": hp, "alive": true, "order": int(s[2])})
+	# hook / aim collider
+	body = StaticBody3D.new()
+	body.collision_layer = 2
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = H * 0.2
+	cap.height = H
+	cs.shape = cap
+	cs.position = Vector3(0, H * 0.5, 0)
+	body.add_child(cs)
+	body.set_meta("giant", self)
+	add_child(body)
+	# danger bubble (top level so it stays where the attack lands)
+	danger = MeshInstance3D.new()
+	danger.top_level = true
+	danger_mat = Kit.shader_mat(Kit.DANGER_SHADER, "danger")
+	danger.material_override = danger_mat
+	danger.visible = false
+	add_child(danger)
+
+func is_dead() -> bool:
+	return state == "dead"
+
+func is_boss() -> bool:
+	return kind == "king"
+
+## Cores that can be struck right now (the king's neck opens after both shoulders break).
+func active_cores() -> Array:
+	var out := []
+	var min_order := 99
+	for c in cores:
+		if c["alive"]:
+			min_order = mini(min_order, int(c["order"]))
+	for c in cores:
+		if c["alive"] and int(c["order"]) == min_order:
+			out.append(c)
+	return out
+
+func core_pos(c: Dictionary) -> Vector3:
+	return (c["node"] as Node3D).global_position
+
+func chest() -> Vector3:
+	return global_position + Vector3(0, H * 0.62, 0)
+
+## Returns "hit", "core" (one core broke) or "kill".
+func hit_core(c: Dictionary, dmg: int) -> String:
+	c["hp"] = int(c["hp"]) - dmg
+	flash = 1.0
+	if int(c["hp"]) > 0:
+		return "hit"
+	c["alive"] = false
+	(c["node"] as Node3D).visible = false
+	if active_cores().is_empty():
+		_die()
+		return "kill"
+	if state == "windup":
+		_cancel_attack()
+	state = "stun"
+	st_t = 1.2
+	return "core"
+
+func stun(t: float) -> void:
+	if state == "dead":
+		return
+	_cancel_attack()
+	state = "stun"
+	st_t = t
+
+func _cancel_attack() -> void:
+	danger.visible = false
+
+func _die() -> void:
+	state = "dead"
+	dead_t = 0.0
+	danger.visible = false
+	body.collision_layer = 0
+
+func danger_left() -> float:
+	return st_t if state == "windup" else 99.0
+
+func tick(dt: float) -> void:
+	flash = maxf(0.0, flash - dt * 4.0)
+	mat.set_shader_parameter("flash", flash * 0.3)
+	for c in cores:
+		if c["alive"]:
+			var n: Node3D = c["node"]
+			n.rotate_object_local(Vector3.FORWARD, dt * 2.5)
+			var k := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.008)
+			n.scale = Vector3(k, k, k)
+	if state == "dead":
+		dead_t += dt
+		rotation.x = minf(1.35, dead_t * dead_t * 0.9)
+		position.y = -dead_t * 2.0
+		mat.set_shader_parameter("dissolve", clampf((dead_t - 0.6) / 1.8, 0.0, 1.0))
+		if dead_t > 2.6:
+			queue_free()
+		return
+	var p: Vector3 = world.player.global_position
+	var to_tower := Vector3(-global_position.x, 0, -global_position.z)
+	var stop_r := 22.0 + H * 0.35
+	attack_cd -= dt
+	match state:
+		"walk", "tower":
+			var near := Vector2(p.x - global_position.x, p.z - global_position.z).length() < H * 0.8 + 6.0 and p.y < H * 1.25
+			if near and attack_cd <= 0.0 and world.player_alive():
+				_start_attack(p)
+			elif to_tower.length() > stop_r:
+				state = "walk"
+				var dir := to_tower.normalized()
+				global_position += dir * speed * dt
+				_face(dir, dt)
+				walk_ph += dt * speed * 0.55
+			else:
+				state = "tower"
+				_face(to_tower.normalized(), dt)
+				tower_cd -= dt
+				if tower_cd <= 0.0:
+					tower_cd = 3.0
+					strike_arm = arm_r
+					st_t = 0.0
+					world.on_tower_hit(self, int(info["tower"]))
+		"windup":
+			st_t -= dt
+			var dir := Vector3(target_point.x - global_position.x, 0, target_point.z - global_position.z)
+			if dir.length() > 0.5:
+				_face(dir.normalized(), dt * 0.5)
+			var fill := 1.0 - st_t / float(info["windup"])
+			danger_mat.set_shader_parameter("fill", fill)
+			if st_t <= 0.0:
+				state = "strike"
+				st_t = 0.25
+				world.on_giant_strike(self, target_point, danger_r, int(info["dmg"]), attack_kind)
+				danger.visible = false
+		"strike":
+			st_t -= dt
+			if st_t <= 0.0:
+				state = "recover"
+				st_t = 0.7
+		"recover", "stun":
+			st_t -= dt
+			if st_t <= 0.0:
+				state = "walk"
+	_animate(dt)
+
+func _start_attack(p: Vector3) -> void:
+	state = "windup"
+	var w: float = info["windup"]
+	st_t = w
+	attack_cd = randf_range(2.6, 3.8) * (0.8 if kind == "clock" else 1.0)
+	var low: bool = p.y < 6.0
+	if kind == "king" and low and randf() < 0.6:
+		attack_kind = "stomp"
+		target_point = Vector3(global_position.x, 0.0, global_position.z)
+		danger_r = H * 0.6
+		var cm := CylinderMesh.new()
+		cm.top_radius = danger_r
+		cm.bottom_radius = danger_r
+		cm.height = 5.0
+		cm.radial_segments = 32
+		danger.mesh = cm
+		danger.global_position = target_point + Vector3(0, 2.5, 0)
+	else:
+		attack_kind = "swipe"
+		var vel: Vector3 = world.player.velocity
+		target_point = p + vel * 0.3
+		target_point.y = maxf(target_point.y, 1.0)
+		danger_r = clampf(H * 0.3, 5.0, 9.0)
+		var sm := SphereMesh.new()
+		sm.radius = danger_r
+		sm.height = danger_r * 2.0
+		sm.radial_segments = 24
+		sm.rings = 12
+		danger.mesh = sm
+		danger.global_position = target_point
+		var local := to_local(target_point)
+		strike_arm = arm_r if local.x >= 0.0 else arm_l
+	danger.visible = true
+	danger_mat.set_shader_parameter("fill", 0.0)
+
+func _face(dir: Vector3, dt: float) -> void:
+	var want := atan2(-dir.x, -dir.z)
+	rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-3.0 * dt))
+
+func _animate(dt: float) -> void:
+	var walking := state == "walk"
+	var sw := sin(walk_ph) if walking else 0.0
+	leg_l.rotation.x = lerpf(leg_l.rotation.x, sw * 0.5, 1.0 - exp(-8.0 * dt))
+	leg_r.rotation.x = lerpf(leg_r.rotation.x, -sw * 0.5, 1.0 - exp(-8.0 * dt))
+	hips.position.y = H * 0.44 + absf(cos(walk_ph)) * H * 0.015 * (1.0 if walking else 0.0)
+	torso.rotation.z = sin(walk_ph) * 0.04
+	var t := Time.get_ticks_msec() * 0.001
+	var idle_l := Vector3(-sw * 0.35, 0, -0.08 + sin(t * 1.3) * 0.03)
+	var idle_r := Vector3(sw * 0.35, 0, 0.08 - sin(t * 1.3) * 0.03)
+	var tl := idle_l
+	var tr := idle_r
+	match state:
+		"windup":
+			var raise := Vector3(-2.6, 0, 0)
+			if attack_kind == "stomp":
+				tl = Vector3(-2.8, 0, -0.3)
+				tr = Vector3(-2.8, 0, 0.3)
+				hips.position.y += H * 0.04 * (1.0 - st_t / float(info["windup"]))
+			elif strike_arm == arm_l:
+				tl = raise + Vector3(0, 0, -0.5)
+			else:
+				tr = raise + Vector3(0, 0, 0.5)
+		"strike":
+			if attack_kind == "stomp":
+				tl = Vector3(-0.3, 0, -0.4)
+				tr = Vector3(-0.3, 0, 0.4)
+				hips.position.y -= H * 0.03
+			elif strike_arm == arm_l:
+				tl = Vector3(-0.6, 0, 0.9)
+			else:
+				tr = Vector3(-0.6, 0, -0.9)
+		"tower":
+			var ph := fposmod(tower_cd, 3.0)
+			if ph > 2.2:
+				tr = Vector3(-2.4, 0, 0.3)
+			elif ph > 1.8:
+				tr = Vector3(-0.7, 0, -0.5)
+		"stun":
+			tl = Vector3(0.4, 0, -0.7)
+			tr = Vector3(0.4, 0, 0.7)
+			torso.rotation.x = lerpf(torso.rotation.x, 0.35, 1.0 - exp(-6.0 * dt))
+	if state != "stun":
+		torso.rotation.x = lerpf(torso.rotation.x, 0.0, 1.0 - exp(-4.0 * dt))
+	var k := 1.0 - exp(-(18.0 if state == "strike" else 7.0) * dt)
+	arm_l.rotation = arm_l.rotation.lerp(tl, k)
+	arm_r.rotation = arm_r.rotation.lerp(tr, k)
