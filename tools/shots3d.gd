@@ -34,6 +34,13 @@ func _process(delta: float) -> bool:
 	if w._focus_s > 0.95 and not _fshot:
 		_fshot = true
 		root.get_texture().get_image().save_png(out.path_join("s3d_focus.png"))
+	if w.perfect_strikes + w.ankle_cuts > _hits:
+		_hits = w.perfect_strikes + w.ankle_cuts
+		_hit_at = t + 0.25
+	if _hit_at > 0.0 and t >= _hit_at and _hshots < 3:
+		_hit_at = 0.0
+		root.get_texture().get_image().save_png(out.path_join("s3d_hit%d.png" % _hshots))
+		_hshots += 1
 	if t >= next_shot:
 		next_shot += 3.5
 		var img := root.get_texture().get_image()
@@ -48,6 +55,9 @@ func _process(delta: float) -> bool:
 
 var _cool := 0
 var _fshot := false
+var _hits := 0
+var _hit_at := 0.0
+var _hshots := 0
 func _bot() -> void:
 	if w.grab_giant != null:
 		w.inp["hook"] = Engine.get_process_frames() % 2 == 0

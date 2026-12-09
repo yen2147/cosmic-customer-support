@@ -43,6 +43,8 @@ var home_pos := Vector3.ZERO
 
 var model: Node3D
 var cloak: MeshInstance3D
+var cape_segs: Array = []
+var scarf_tail: MeshInstance3D
 var blade_l: MeshInstance3D
 var blade_r: MeshInstance3D
 var arm_l: Node3D
@@ -69,69 +71,97 @@ func _ready() -> void:
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var navy := Kit.flat(Color(0.16, 0.2, 0.42))
-	var skin := Kit.flat(Color(0.98, 0.85, 0.72))
-	var hood := Kit.flat(Color(0.28, 0.32, 0.62))
+	var navy := Kit.flat(Color(0.14, 0.17, 0.32), 0.0, 0.7)
+	var cloth := Kit.flat(Color(0.82, 0.78, 0.7), 0.0, 0.9)
+	var skin := Kit.flat(Color(0.98, 0.84, 0.72), 0.0, 0.6)
+	var hair := Kit.flat(Color(0.16, 0.1, 0.08), 0.0, 0.8)
+	var leather := Kit.flat(Color(0.32, 0.2, 0.12), 0.0, 0.6)
+	var metal := Kit.flat(Color(0.72, 0.76, 0.82), 0.0, 0.25)
+	var scarf_m := Kit.flat(Color(0.75, 0.12, 0.16), 0.0, 0.8)
+	var cape_m := Kit.flat(Color(0.18, 0.36, 0.3), 0.0, 0.9)
+	cape_m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var gold := Kit.glow(Color(1.0, 0.82, 0.35), 1.4)
-	var body := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.3
-	cm.height = 1.1
-	body.mesh = cm
-	body.material_override = navy
-	body.position = Vector3(0, 0.75, 0)
-	model.add_child(body)
-	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.24
-	hm.height = 0.48
-	head.mesh = hm
-	head.material_override = skin
-	head.position = Vector3(0, 1.48, 0)
-	model.add_child(head)
-	var hd := MeshInstance3D.new()
-	var hdm := CylinderMesh.new()
-	hdm.top_radius = 0.02
-	hdm.bottom_radius = 0.3
-	hdm.height = 0.5
-	hdm.radial_segments = 8
-	hd.mesh = hdm
-	hd.material_override = hood
-	hd.position = Vector3(0, 1.66, 0.06)
-	hd.rotation = Vector3(0.45, 0, 0)
-	model.add_child(hd)
-	var star := MeshInstance3D.new()
-	star.mesh = Kit.star_mesh(0.07, 0.02)
-	star.material_override = gold
-	star.position = Vector3(0, 1.0, -0.31)
-	model.add_child(star)
-	cloak = MeshInstance3D.new()
-	var clm := BoxMesh.new()
-	clm.size = Vector3(0.62, 1.0, 0.05)
-	cloak.mesh = clm
-	cloak.material_override = hood
-	cloak.position = Vector3(0, 0.85, 0.32)
-	model.add_child(cloak)
-	var blade_m := Kit.glow(Color(0.55, 0.95, 1.0), 2.2)
+	var add := func(mesh: Mesh, m: Material, pos: Vector3, parent: Node3D = null) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = m
+		mi.position = pos
+		(parent if parent != null else model).add_child(mi)
+		return mi
+	var cap := func(r: float, h: float) -> CapsuleMesh:
+		var c := CapsuleMesh.new()
+		c.radius = r
+		c.height = h
+		c.radial_segments = 10
+		c.rings = 3
+		return c
+	var sph := func(r: float) -> SphereMesh:
+		var s := SphereMesh.new()
+		s.radius = r
+		s.height = r * 2.0
+		s.radial_segments = 12
+		s.rings = 6
+		return s
+	var boxm := func(sz: Vector3) -> BoxMesh:
+		var b := BoxMesh.new()
+		b.size = sz
+		return b
+	# legs and boots
+	for side in [-1, 1]:
+		add.call(cap.call(0.11, 0.62), cloth, Vector3(side * 0.13, 0.45, 0))
+		add.call(cap.call(0.12, 0.34), leather, Vector3(side * 0.13, 0.17, -0.02))
+	# torso: jacket, belt, harness, stardust canisters
+	var jacket: MeshInstance3D = add.call(cap.call(0.27, 0.72), navy, Vector3(0, 1.0, 0))
+	jacket.scale = Vector3(1.1, 1.0, 0.85)
+	add.call(boxm.call(Vector3(0.6, 0.08, 0.46)), leather, Vector3(0, 0.74, 0))
+	for side in [-1, 1]:
+		var strap: MeshInstance3D = add.call(boxm.call(Vector3(0.05, 0.62, 0.05)), leather, Vector3(side * 0.1, 1.03, -0.24))
+		strap.rotation.z = side * 0.35
+		var can: MeshInstance3D = add.call(CylinderMesh.new(), metal, Vector3(side * 0.34, 0.72, 0.08))
+		(can.mesh as CylinderMesh).top_radius = 0.09
+		(can.mesh as CylinderMesh).bottom_radius = 0.09
+		(can.mesh as CylinderMesh).height = 0.46
+		can.rotation.x = PI / 2.0
+		add.call(sph.call(0.05), gold, Vector3(side * 0.34, 0.72, -0.17))
+	var star: MeshInstance3D = add.call(Kit.star_mesh(0.07, 0.02), gold, Vector3(0, 1.12, -0.25))
+	star.rotation.x = 0.0
+	# head, hair, scarf
+	add.call(cap.call(0.07, 0.16), skin, Vector3(0, 1.38, 0))
+	var head: MeshInstance3D = add.call(sph.call(0.2), skin, Vector3(0, 1.56, 0))
+	head.scale = Vector3(0.95, 1.05, 1.0)
+	var hr: MeshInstance3D = add.call(sph.call(0.215), hair, Vector3(0, 1.62, 0.03))
+	hr.scale = Vector3(1.0, 0.8, 1.05)
+	var fringe: MeshInstance3D = add.call(boxm.call(Vector3(0.34, 0.08, 0.1)), hair, Vector3(0, 1.67, -0.17))
+	fringe.rotation.x = 0.3
+	var scarf: MeshInstance3D = add.call(CylinderMesh.new(), scarf_m, Vector3(0, 1.38, 0))
+	(scarf.mesh as CylinderMesh).top_radius = 0.13
+	(scarf.mesh as CylinderMesh).bottom_radius = 0.16
+	(scarf.mesh as CylinderMesh).height = 0.14
+	scarf_tail = add.call(boxm.call(Vector3(0.12, 0.5, 0.03)), scarf_m, Vector3(0.08, 1.15, 0.2))
+	# cape: three hinged panels that billow with speed
+	cloak = add.call(boxm.call(Vector3(0.62, 0.42, 0.03)), cape_m, Vector3(0, 1.32, 0.26))
+	var seg_parent: Node3D = cloak
+	cape_segs = []
+	for i in 2:
+		var hinge := Node3D.new()
+		hinge.position = Vector3(0, -0.21, 0)
+		seg_parent.add_child(hinge)
+		var seg: MeshInstance3D = add.call(boxm.call(Vector3(0.66 + i * 0.06, 0.42, 0.03)), cape_m, Vector3(0, -0.21, 0), hinge)
+		cape_segs.append(hinge)
+		seg_parent = seg
+	add.call(Kit.star_mesh(0.09, 0.02), gold, Vector3(0, 0.02, 0.025), cloak)
+	var blade_m := Kit.flat(Color(0.86, 0.9, 0.95), 0.0, 0.15)
+	var edge_m := Kit.glow(Color(0.55, 0.95, 1.0), 2.4)
 	for side in [-1, 1]:
 		var arm := Node3D.new()
-		arm.position = Vector3(side * 0.38, 1.15, 0)
+		arm.position = Vector3(side * 0.34, 1.24, 0)
 		model.add_child(arm)
-		var am := MeshInstance3D.new()
-		var amm := CapsuleMesh.new()
-		amm.radius = 0.09
-		amm.height = 0.6
-		am.mesh = amm
-		am.material_override = navy
-		am.position = Vector3(0, -0.28, 0)
-		arm.add_child(am)
-		var bl := MeshInstance3D.new()
-		var blm := BoxMesh.new()
-		blm.size = Vector3(0.05, 0.05, 1.1)
-		bl.mesh = blm
-		bl.material_override = blade_m
-		bl.position = Vector3(0, -0.55, -0.5)
-		arm.add_child(bl)
+		add.call(cap.call(0.085, 0.36), navy, Vector3(0, -0.16, 0), arm)
+		add.call(cap.call(0.075, 0.3), cloth, Vector3(0, -0.4, 0), arm)
+		add.call(sph.call(0.07), leather, Vector3(0, -0.56, 0), arm)
+		add.call(boxm.call(Vector3(0.06, 0.06, 0.22)), leather, Vector3(0, -0.58, -0.08), arm)
+		var bl: MeshInstance3D = add.call(boxm.call(Vector3(0.025, 0.11, 1.15)), blade_m, Vector3(0, -0.58, -0.75), arm)
+		add.call(boxm.call(Vector3(0.012, 0.02, 1.15)), edge_m, Vector3(0, -0.055, 0), bl)
 		if side < 0:
 			arm_l = arm
 			blade_l = bl
@@ -326,6 +356,13 @@ func _update_visuals(dt: float, cam_basis: Basis) -> void:
 	var lean := clampf(spd / 40.0, 0.0, 1.0) * (0.9 if air else 0.25)
 	model.rotation.x = lerpf(model.rotation.x, -lean, 1.0 - exp(-8.0 * dt))
 	cloak.rotation.x = lerpf(cloak.rotation.x, clampf(spd / 30.0, 0.0, 1.2), 1.0 - exp(-6.0 * dt))
+	var tt := Time.get_ticks_msec() * 0.001
+	var flap := clampf(spd / 40.0, 0.0, 1.0)
+	for i in cape_segs.size():
+		var hinge: Node3D = cape_segs[i]
+		hinge.rotation.x = lerpf(hinge.rotation.x, flap * 0.5 + sin(tt * (9.0 + i * 3.0) + i) * (0.08 + 0.25 * flap), 1.0 - exp(-10.0 * dt))
+	if scarf_tail != null:
+		scarf_tail.rotation.x = lerpf(scarf_tail.rotation.x, flap * 1.3 + sin(tt * 14.0) * 0.2 * flap, 1.0 - exp(-8.0 * dt))
 	# arms: slash swing or "wings back" while flying
 	var k := 1.0 - exp(-20.0 * dt)
 	if slash_t > 0.0:

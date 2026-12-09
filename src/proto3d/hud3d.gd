@@ -149,6 +149,34 @@ func _draw() -> void:
 			if inside:
 				_marker(tp, "!", Color(1.0, 0.25, 0.25), false)
 				pass
+	# slash arc across the screen + blood on the lens
+	if world.slash_arc_t > 0.0:
+		var ak: float = world.slash_arc_t / 0.3
+		var c3 := S * 0.5
+		var rad := S.length() * 0.42
+		var a0: float = world.slash_arc_a + PI * 0.15
+		var outer := PackedVector2Array()
+		var inner := PackedVector2Array()
+		for i in 25:
+			var f := float(i) / 24.0
+			var ang: float = a0 + f * PI * 0.7
+			var wdt := sin(f * PI) * 26.0 * ak
+			outer.append(c3 + Vector2(cos(ang), sin(ang)) * (rad + wdt) - Vector2(0, rad * 0.55))
+			inner.append(c3 + Vector2(cos(ang), sin(ang)) * (rad - wdt * 0.3) - Vector2(0, rad * 0.55))
+		inner.reverse()
+		var poly := outer + inner
+		draw_colored_polygon(poly, Color(1, 1, 1, 0.85 * ak))
+	for sp in world.splats:
+		var sa := clampf(float(sp["t"]) / 1.6, 0.0, 1.0)
+		var spp: Vector2 = sp["p"] * S
+		var sr: float = sp["r"]
+		var bc := Color(0.5, 0.02, 0.06, 0.75 * sa)
+		draw_circle(spp, sr, bc)
+		var seedv := int(sp["r"] * 13.0)
+		for j in 5:
+			var ang2 := float((seedv * (j + 3)) % 628) / 100.0
+			draw_circle(spp + Vector2(cos(ang2), sin(ang2)) * sr * (1.0 + 0.25 * j), sr * (0.35 - j * 0.05), bc)
+		draw_rect(Rect2(spp.x - sr * 0.12, spp.y, sr * 0.24, sr * (1.6 - sa) * 1.5), bc)
 	# DANGER: whole screen says it, no reading needed
 	if world.danger_on > 0.0 and world.grab_giant == null:
 		var dk: float = world.danger_on

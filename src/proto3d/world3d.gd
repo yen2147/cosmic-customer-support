@@ -159,7 +159,7 @@ func _build_environment() -> void:
 	sky.sky_material = Kit.shader_mat(Kit.SKY_SHADER, "sky")
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.42, 0.38, 0.62)
+	env.ambient_light_color = Color(0.36, 0.36, 0.5)
 	env.ambient_light_energy = 0.75
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.17, 0.12, 0.3)
@@ -171,12 +171,22 @@ func _build_environment() -> void:
 	env.glow_intensity = 0.9
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 0.9
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 0.95
+	env.fog_density = 0.0055
+	env.fog_aerial_perspective = 0.3
 	we.environment = env
 	add_child(we)
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.72, 0.76, 1.0)
-	moon.light_energy = 0.85
+	moon.light_color = Color(0.85, 0.88, 1.0)
+	moon.light_energy = 1.15
+	moon.shadow_enabled = not low_quality
+	moon.directional_shadow_max_distance = 140.0
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.shadow_blur = 1.5
 	add_child(moon)
 	moon.look_at_from_position(Vector3(-0.45, 0.42, -0.78) * 100.0, Vector3.ZERO, Vector3.UP)
 
@@ -238,21 +248,25 @@ func _build_city() -> void:
 	var r := _rng
 	for gx in range(-7, 7):
 		for gz in range(-7, 7):
-			var x0 := gx * 30.0 + 4.0
-			var z0 := gz * 30.0 + 4.0
-			var c := Vector2(x0 + 11.0, z0 + 11.0)
+			# wider streets (12 m) and more open squares, so there is room to fly
+			var x0 := gx * 30.0 + 6.0
+			var z0 := gz * 30.0 + 6.0
+			var c := Vector2(x0 + 9.0, z0 + 9.0)
 			var d := c.length()
 			if d < 50.0 or d > R - 16.0:
 				continue
-			if r.randf() < 0.16:
-				for i in 7:
-					var tp := Vector3(x0 + r.randf_range(2, 20), 0, z0 + r.randf_range(2, 20))
-					_tree(props, tp, r.randf_range(0.8, 1.4), r)
+			var roll := r.randf()
+			if roll < 0.24:
 				continue
-			var split_x := 2 if r.randf() < 0.7 else 1
-			var split_z := 2 if r.randf() < 0.7 else 1
-			var lw := 22.0 / split_x
-			var ld := 22.0 / split_z
+			if roll < 0.38:
+				for i in 5:
+					var tp := Vector3(x0 + r.randf_range(2, 16), 0, z0 + r.randf_range(2, 16))
+					_tree(props, tp, r.randf_range(0.9, 1.5), r)
+				continue
+			var split_x := 2 if r.randf() < 0.3 else 1
+			var split_z := 2 if r.randf() < 0.3 else 1
+			var lw := 18.0 / split_x
+			var ld := 18.0 / split_z
 			for ix in split_x:
 				for iz in split_z:
 					var mn := Vector3(x0 + ix * lw + 0.8, 0, z0 + iz * ld + 0.8)
@@ -275,11 +289,12 @@ func _build_city() -> void:
 						cs.position = tc + Vector3(0, (th + tr) * 0.5, 0)
 						body.add_child(cs)
 						continue
-					var h := r.randf_range(9.0, 18.0) + (6.0 if mid else 0.0) * r.randf()
+					var h := r.randf_range(10.0, 20.0) + (8.0 if mid else 0.0) * r.randf()
 					mn.y = 0.0
 					mx.y = h
 					wall.a = 1.0
 					Kit.box(walls, mn, mx, wall, false)
+					_facade_detail(roofs, mn, mx, h, wall, r)
 					var rise := 0.0
 					if r.randf() < 0.72:
 						rise = r.randf_range(3.0, 5.5)
@@ -319,6 +334,25 @@ func _build_city() -> void:
 	_commit(props, Kit.vcol_mat())
 	lamp_mat = Kit.glow(Color(1.0, 0.78, 0.45), 2.6)
 	_commit(bulbs, lamp_mat)
+
+## Stone plinth, floor bands, cornice and a few balconies: reads as a real building.
+func _facade_detail(st: SurfaceTool, mn: Vector3, mx: Vector3, h: float, wall: Color, r: RandomNumberGenerator) -> void:
+	var trim := wall.darkened(0.3)
+	trim.a = 1.0
+	var stone := Color(0.3, 0.27, 0.32)
+	Kit.box(st, Vector3(mn.x - 0.25, 0, mn.z - 0.25), Vector3(mx.x + 0.25, 1.4, mx.z + 0.25), stone)
+	Kit.box(st, Vector3(mn.x - 0.45, h - 0.9, mn.z - 0.45), Vector3(mx.x + 0.45, h - 0.15, mx.z + 0.45), trim)
+	var floors := int(h / 4.2)
+	for f in range(1, floors):
+		var y := f * 4.2
+		Kit.box(st, Vector3(mn.x - 0.12, y - 0.12, mn.z - 0.12), Vector3(mx.x + 0.12, y + 0.12, mx.z + 0.12), trim.lightened(0.05))
+	if floors >= 2 and r.randf() < 0.6:
+		var y2 := 4.2 * r.randi_range(1, floors - 1)
+		var w := minf(mx.x - mn.x, 6.0)
+		var cx := (mn.x + mx.x) * 0.5
+		var rail := Color(0.18, 0.14, 0.2)
+		Kit.box(st, Vector3(cx - w * 0.5, y2, mx.z), Vector3(cx + w * 0.5, y2 + 0.25, mx.z + 1.2), stone)
+		Kit.box(st, Vector3(cx - w * 0.5, y2 + 0.25, mx.z + 1.05), Vector3(cx + w * 0.5, y2 + 1.1, mx.z + 1.2), rail)
 
 func _tree(st: SurfaceTool, p: Vector3, s: float, r: RandomNumberGenerator) -> void:
 	Kit.prism(st, p, 0.25 * s, 0.0, 2.2 * s, 5, Color(0.28, 0.2, 0.18))
@@ -577,6 +611,7 @@ func step(dt: float) -> void:
 			continue
 		g.tick(dt)
 	_shard_tick(dt)
+	_splat_tick(dt / maxf(Engine.time_scale, 0.04))
 	if phase == "play" and demo == null:
 		_check_waves()
 		if player.hp <= 0.0 or tower_hp <= 0.0:
@@ -672,7 +707,7 @@ func _player_tick(dt: float) -> void:
 ## An attack is about to land on you: slow time right down, flash red, ring an alarm.
 ## Pressing dodge any time during this slow-down is a perfect dodge.
 func _danger_tick(dt: float) -> void:
-	danger_on = maxf(0.0, danger_on - dt * 0.5)
+	danger_on = maxf(0.0, danger_on - dt * 6.0)
 	if grab_giant != null or player.invuln > 0.0:
 		return
 	var pp: Vector3 = player.hand()
@@ -783,7 +818,8 @@ func _cut_ankle(g, ap: Vector3) -> void:
 	combo += 1
 	combo_t = 6.0
 	_add_score(150)
-	_sparks(ap, Color(0.6, 0.9, 1.0), 40)
+	_sparks(ap, Color(1.0, 0.8, 0.6), 24)
+	_ankle_gore(ap)
 	_slash_flash(ap, player.velocity)
 	_hitstop(110)
 	_slowmo(0.3, 400)
@@ -814,8 +850,10 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 		_popup(cp + Vector3(0, 1.2, 0), str(dmg), Color(1.0, 0.92, 0.6), 1.0)
 		_sparks(cp, Color(1.0, 0.8, 0.35), 24)
 	_slash_flash(cp, player.velocity)
-	_hitstop(130 if perfect else 60)
-	shake(0.6 if perfect else 0.3)
+	_gore_hit(g, c, perfect)
+	_hitstop(190 if perfect else 90)
+	shake(0.7 if perfect else 0.35)
+	fov_punch = maxf(fov_punch, 10.0 if perfect else 5.0)
 	_sfx("crit" if perfect else "slash", 0.08)
 	player.release()
 	_rehook_t = 0.3
@@ -840,13 +878,13 @@ func _kill_cam(g, cp: Vector3) -> void:
 	_add_score(1500 if g.is_boss() else 500)
 	player.gas = minf(100.0, player.gas + 20.0)
 	_slowmo(0.12, 950)
-	white_flash = 1.0
+	white_flash = 0.5
 	fov_punch = 14.0
 	shake(1.0)
 	_banner("永夜之王 淨化！" if g.is_boss() else "淨化！", ("%d 連斬" % combo) if combo > 1 else "", Color(0.6, 0.95, 1.0), 1.4)
 	_sfx("topple", 0.05)
 	_sfx("shatter", 0.1)
-	_ink_burst(cp, g.H)
+	_gore_kill(g, cp)
 	_drop_shards(cp, 7 if g.is_boss() else 5)
 
 func _blocked(g, c: Dictionary, msg: String) -> void:
@@ -1547,6 +1585,195 @@ func _shard_tick(dt: float) -> void:
 			n.queue_free()
 			shards.erase(s)
 
+
+
+# ------------------------------------------------------------------ blood & steam
+
+var _blood_mat: StandardMaterial3D
+var _steam_mat: StandardMaterial3D
+var _drop_mesh: SphereMesh
+var _puff_mesh: SphereMesh
+var splats: Array = []          # screen splatter for the HUD: {p: Vector2 (0..1), r, t}
+var slash_arc_t := 0.0
+var slash_arc_a := 0.0
+
+func _fx_assets() -> void:
+	if _blood_mat != null:
+		return
+	_blood_mat = StandardMaterial3D.new()
+	_blood_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_blood_mat.vertex_color_use_as_albedo = true
+	_blood_mat.albedo_color = Color(1, 1, 1)
+	_steam_mat = StandardMaterial3D.new()
+	_steam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_steam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_steam_mat.vertex_color_use_as_albedo = true
+	_steam_mat.no_depth_test = false
+	_drop_mesh = SphereMesh.new()
+	_drop_mesh.radius = 0.13
+	_drop_mesh.height = 0.7
+	_drop_mesh.radial_segments = 6
+	_drop_mesh.rings = 3
+	_puff_mesh = SphereMesh.new()
+	_puff_mesh.radius = 0.9
+	_puff_mesh.height = 1.8
+	_puff_mesh.radial_segments = 8
+	_puff_mesh.rings = 4
+
+func _q(n: int) -> int:
+	return maxi(4, n / 2) if low_quality else n
+
+## A spurt of blood along dir (gravity pulls it into arcs).
+func _blood(p: Vector3, dir: Vector3, n: int, speed_max: float, parent: Node3D = null, life: float = 0.0) -> CPUParticles3D:
+	_fx_assets()
+	var ps := CPUParticles3D.new()
+	ps.one_shot = life <= 0.0
+	ps.explosiveness = 0.85 if life <= 0.0 else 0.0
+	ps.amount = _q(n)
+	ps.lifetime = 1.3
+	ps.local_coords = false
+	ps.direction = dir.normalized() if dir.length() > 0.01 else Vector3.UP
+	ps.spread = 22.0
+	ps.initial_velocity_min = speed_max * 0.45
+	ps.initial_velocity_max = speed_max
+	ps.gravity = Vector3(0, -22, 0)
+	ps.scale_amount_min = 1.2
+	ps.scale_amount_max = 3.4
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 1.0))
+	sc.add_point(Vector2(0.7, 0.8))
+	sc.add_point(Vector2(1, 0.0))
+	ps.scale_amount_curve = sc
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1.0, 0.08, 0.1))
+	gr.set_color(1, Color(0.45, 0.0, 0.05))
+	ps.color_ramp = gr
+	ps.mesh = _drop_mesh
+	ps.particle_flag_align_y = true
+	ps.material_override = _blood_mat
+	if parent != null:
+		parent.add_child(ps)
+		ps.position = p
+	else:
+		add_child(ps)
+		ps.global_position = p
+	ps.emitting = true
+	var t := (life if life > 0.0 else 0.0) + 1.6
+	get_tree().create_timer(t, true, false, true).timeout.connect(ps.queue_free)
+	if life > 0.0:
+		get_tree().create_timer(life, true, false, true).timeout.connect(func(): if is_instance_valid(ps): ps.emitting = false)
+	return ps
+
+## Hot steam rising off a wound (the giant evaporates where it is cut).
+func _steam(p: Vector3, n: int, size: float, life: float, parent: Node3D = null, col: Color = Color(0.92, 0.9, 0.9, 0.3)) -> void:
+	_fx_assets()
+	var ps := CPUParticles3D.new()
+	ps.amount = _q(n)
+	ps.lifetime = 2.2
+	ps.local_coords = false
+	ps.direction = Vector3.UP
+	ps.spread = 35.0
+	ps.initial_velocity_min = 1.5
+	ps.initial_velocity_max = 4.5
+	ps.gravity = Vector3(0, 2.5, 0)
+	ps.scale_amount_min = size * 0.6
+	ps.scale_amount_max = size * 1.3
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.4))
+	sc.add_point(Vector2(1, 1.6))
+	ps.scale_amount_curve = sc
+	var gr := Gradient.new()
+	gr.set_color(0, col)
+	gr.set_color(1, Color(col.r * 0.8, col.g * 0.8, col.b * 0.8, 0.0))
+	ps.color_ramp = gr
+	ps.mesh = _puff_mesh
+	ps.material_override = _steam_mat
+	if parent != null:
+		parent.add_child(ps)
+		ps.position = p
+	else:
+		add_child(ps)
+		ps.global_position = p
+	ps.emitting = true
+	get_tree().create_timer(life, true, false, true).timeout.connect(func(): if is_instance_valid(ps): ps.emitting = false)
+	get_tree().create_timer(life + 2.5, true, false, true).timeout.connect(ps.queue_free)
+
+## Glowing slash wound left on the giant's body, fades out.
+func _wound(node: Node3D, local: Vector3, along: Vector3, length: float) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(length, 0.18, 0.18)
+	mi.mesh = bm
+	var m := Kit.glow(Color(1.0, 0.25, 0.15), 2.5)
+	mi.material_override = m
+	node.add_child(mi)
+	mi.position = local
+	var a := along
+	a = node.global_basis.inverse() * a
+	if a.length() > 0.01:
+		mi.basis = Basis(Quaternion(Vector3.RIGHT, a.normalized()))
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	tw.tween_property(mi, "scale", Vector3(1.0, 0.05, 0.05), 3.0)
+	tw.tween_callback(mi.queue_free)
+
+## Throw blood onto the "lens" when it happens right in front of the camera.
+func _splat_screen(p: Vector3, k: float) -> void:
+	if camera == null:
+		return
+	var d := camera.global_position.distance_to(p)
+	if d > 16.0:
+		return
+	var n := int(lerpf(4.0, 1.0, d / 16.0) * k)
+	for i in n:
+		var edge := Vector2(randf_range(0.03, 0.97), randf_range(0.05, 0.95))
+		if absf(edge.x - 0.5) < 0.3 and absf(edge.y - 0.5) < 0.3:
+			edge.x = 0.1 if edge.x < 0.5 else 0.9
+		splats.append({"p": edge, "r": randf_range(12.0, 34.0) * minf(k, 1.5), "t": 1.6})
+
+## Everything a cut does: spurt, steam, wound, screen splatter, slash arc.
+func _gore_hit(g, c: Dictionary, perfect: bool) -> void:
+	var node: Node3D = c["node"]
+	var cp: Vector3 = node.global_position
+	var vdir: Vector3 = player.velocity.normalized() if player.velocity.length() > 1.0 else -cam_basis().z
+	var out: Vector3 = (g.back_dir() + Vector3(0, 0.8, 0)).normalized()
+	_blood(cp, (out + vdir * 0.4).normalized(), 90 if perfect else 46, 24.0 if perfect else 15.0)
+	_blood(cp, (-vdir + Vector3(0, 0.3, 0)).normalized(), 30, 11.0)
+	# the wound keeps gushing for a moment
+	_blood(node.position, node.get_parent().global_basis.inverse() * out, 60 if perfect else 30, 16.0, node.get_parent(), 0.6 if perfect else 0.35)
+	_steam(cp, 12, 1.1, 0.4, null, Color(0.9, 0.08, 0.1, 0.45))
+	_steam(cp, 10, 0.7, 2.5)
+	_wound(node.get_parent(), node.position + Vector3(0, 0, 0.1), vdir.cross(Vector3.UP).normalized() if vdir.cross(Vector3.UP).length() > 0.1 else Vector3.RIGHT, g.H * 0.12)
+	_splat_screen(cp, 1.4 if perfect else 0.9)
+	slash_arc_t = 0.3
+	slash_arc_a = randf_range(-0.6, 0.6)
+
+## Kill: the nape gushes like a fountain and the whole body steams as it falls.
+func _gore_kill(g, cp: Vector3) -> void:
+	var gn: Node3D = g
+	var up_back: Vector3 = (g.back_dir() * 0.6 + Vector3.UP).normalized()
+	_blood(gn.to_local(cp), gn.global_basis.inverse() * up_back, 50, 26.0, gn, 1.8)
+	_blood(cp, up_back, 120, 32.0)
+	_steam(cp, 18, 1.8, 0.5, null, Color(0.9, 0.06, 0.08, 0.5))
+	_steam(Vector3(0, g.H * 0.6, 0), 24, g.H * 0.06, 2.6, gn)
+	_steam(Vector3(0, g.H * 0.25, 0), 16, g.H * 0.05, 2.6, gn)
+	_splat_screen(cp, 2.0)
+
+func _ankle_gore(ap: Vector3) -> void:
+	var v: Vector3 = player.velocity.normalized() if player.velocity.length() > 1.0 else Vector3.FORWARD
+	_blood(ap, (v + Vector3(0, 0.5, 0)).normalized(), 50, 16.0)
+	_blood(ap, (-v + Vector3(0, 0.4, 0)).normalized(), 30, 12.0)
+	_steam(ap, 10, 0.8, 3.0)
+	_splat_screen(ap, 1.2)
+	slash_arc_t = 0.3
+	slash_arc_a = randf_range(-0.6, 0.6)
+
+func _splat_tick(dt: float) -> void:
+	slash_arc_t = maxf(0.0, slash_arc_t - dt)
+	for sp in splats.duplicate():
+		sp["t"] = float(sp["t"]) - dt
+		if float(sp["t"]) <= 0.0:
+			splats.erase(sp)
 
 # ------------------------------------------------------------------ camera
 

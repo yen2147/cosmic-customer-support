@@ -116,20 +116,36 @@ void fragment() {
 
 const GIANT_SHADER := """
 shader_type spatial;
-uniform vec3 body : source_color = vec3(0.16, 0.10, 0.24);
+uniform vec3 body : source_color = vec3(0.6, 0.48, 0.52);
 uniform vec3 rim : source_color = vec3(0.7, 0.35, 1.0);
 uniform float flash = 0.0;
 uniform float dissolve = 0.0;
 varying vec3 wpos;
+varying vec3 lpos;
 float h31(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float vnoise(vec3 p) {
+	vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y);
+	float b = mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y);
+	return mix(a, b, f.z);
+}
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; lpos = VERTEX; }
 void fragment() {
 	if (h31(floor(wpos * 1.5)) < dissolve) { discard; }
-	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
-	float swirl = 0.5 + 0.5 * sin(wpos.y * 0.8 + TIME * 1.5 + sin(wpos.x * 0.3) * 2.0);
-	ALBEDO = body * (0.8 + 0.25 * swirl);
-	EMISSION = rim * f * (1.4 + flash * 3.0) + rim * flash * 0.6;
-	ROUGHNESS = 0.85;
+	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float f = pow(1.0 - ndv, 3.0);
+	// mottled skin with veins and darker, dirtier lower body
+	float mott = vnoise(wpos * 0.6) * 0.7 + vnoise(wpos * 2.3) * 0.3;
+	float vein = smoothstep(0.47, 0.5, vnoise(wpos * 1.7 + vec3(0.0, wpos.y * 0.3, 0.0))) * (1.0 - smoothstep(0.5, 0.53, vnoise(wpos * 1.7 + vec3(0.0, wpos.y * 0.3, 0.0))));
+	float low = smoothstep(0.0, 8.0, wpos.y);
+	vec3 skin = body * (0.78 + 0.32 * mott);
+	skin = mix(skin * vec3(0.55, 0.5, 0.55), skin, low);
+	skin = mix(skin, skin * vec3(0.75, 0.55, 0.6), vein * 0.12);
+	ALBEDO = skin;
+	// fake subsurface: warm light bleeding through thin edges
+	EMISSION = vec3(0.55, 0.12, 0.1) * pow(1.0 - ndv, 1.6) * 0.18 + rim * f * (0.7 + flash * 3.0) + vec3(1.0, 0.9, 0.85) * flash * 0.5;
+	ROUGHNESS = 0.55 + 0.25 * mott;
+	SPECULAR = 0.35;
 }
 """
 

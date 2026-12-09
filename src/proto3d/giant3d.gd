@@ -6,11 +6,11 @@ const Kit = preload("res://src/proto3d/kit3d.gd")
 
 const KINDS := {
 	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 20, "tower": 4, "turn": 1.0,
-		"body": Color(0.20, 0.16, 0.30), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
+		"body": Color(0.62, 0.48, 0.52), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
 	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 15, "tower": 3, "turn": 1.45,
-		"body": Color(0.24, 0.15, 0.10), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
+		"body": Color(0.66, 0.42, 0.34), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
 	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 30, "tower": 9, "turn": 0.7,
-		"body": Color(0.08, 0.07, 0.18), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
+		"body": Color(0.42, 0.44, 0.58), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
 }
 
 var world = null
@@ -74,16 +74,16 @@ func _capsule(r: float, h: float) -> CapsuleMesh:
 	var c := CapsuleMesh.new()
 	c.radius = r
 	c.height = maxf(h, r * 2.0 + 0.01)
-	c.radial_segments = 10
-	c.rings = 3
+	c.radial_segments = 14
+	c.rings = 4
 	return c
 
 func _sphere(r: float, hh: float = -1.0) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = r
 	s.height = r * 2.0 if hh < 0.0 else hh
-	s.radial_segments = 12
-	s.rings = 6
+	s.radial_segments = 14
+	s.rings = 8
 	return s
 
 func _build() -> void:
@@ -100,29 +100,62 @@ func _build() -> void:
 	hips = Node3D.new()
 	hips.position = Vector3(0, leg_len, 0)
 	add_child(hips)
+	# legs: thigh, knee, shin, calf, foot
 	for side in [-1, 1]:
 		var leg := Node3D.new()
 		leg.position = Vector3(side * H * 0.09, 0, 0)
 		hips.add_child(leg)
-		_part(leg, _capsule(H * 0.06, leg_len), Vector3(0, -leg_len * 0.5, 0))
-		_part(leg, _sphere(H * 0.07, H * 0.06), Vector3(0, -leg_len + H * 0.02, -H * 0.03))
+		_part(leg, _capsule(H * 0.072, H * 0.25), Vector3(0, -H * 0.11, 0))
+		_part(leg, _sphere(H * 0.058), Vector3(0, -H * 0.225, -H * 0.006))
+		var shin := _part(leg, _capsule(H * 0.05, H * 0.22), Vector3(0, -H * 0.33, 0))
+		shin.scale = Vector3(1.0, 1.0, 0.9)
+		var calf := _part(leg, _sphere(H * 0.052), Vector3(0, -H * 0.29, H * 0.022))
+		calf.scale = Vector3(0.9, 1.5, 0.9)
+		var foot := _part(leg, _sphere(H * 0.06), Vector3(0, -leg_len + H * 0.02, -H * 0.035))
+		foot.scale = Vector3(0.85, 0.45, 1.5)
 		if side < 0:
 			leg_l = leg
 		else:
 			leg_r = leg
 	torso = Node3D.new()
 	hips.add_child(torso)
-	var tm := _capsule(H * 0.15, torso_h)
-	var tmi := _part(torso, tm, Vector3(0, torso_h * 0.5, 0))
-	tmi.scale = Vector3(1.15, 1.0, 0.75)
+	var pelvis := _part(torso, _sphere(H * 0.12), Vector3(0, H * 0.02, 0))
+	pelvis.scale = Vector3(1.15, 0.75, 0.85)
+	var belly := _part(torso, _capsule(H * 0.11, H * 0.17), Vector3(0, H * 0.11, 0))
+	belly.scale = Vector3(1.0, 1.0, 0.8)
+	var chest := _part(torso, _sphere(H * 0.16), Vector3(0, torso_h * 0.72, 0))
+	chest.scale = Vector3(1.22, 0.85, 0.78)
+	var lats := _part(torso, _sphere(H * 0.14), Vector3(0, torso_h * 0.6, H * 0.03))
+	lats.scale = Vector3(1.25, 0.95, 0.7)
+	for side in [-1, 1]:
+		var pec := _part(torso, _sphere(H * 0.075), Vector3(side * H * 0.075, torso_h * 0.74, -H * 0.1))
+		pec.scale = Vector3(1.2, 0.8, 0.55)
+		for row in 3:
+			var ab := _part(torso, _sphere(H * 0.032), Vector3(side * H * 0.035, H * 0.06 + row * H * 0.045, -H * 0.083))
+			ab.scale = Vector3(1.0, 0.8, 0.5)
+	var neck := _part(torso, _capsule(H * 0.055, H * 0.09), Vector3(0, torso_h + H * 0.01, H * 0.005))
+	neck.rotation.x = 0.15
+	var trap := _part(torso, _sphere(H * 0.1), Vector3(0, torso_h * 0.9, H * 0.02))
+	trap.scale = Vector3(1.6, 0.55, 0.8)
 	var sh_y := torso_h * 0.86
+	# arms: deltoid, upper arm, elbow, forearm, hand with fingers
 	for side in [-1, 1]:
 		var arm := Node3D.new()
 		arm.position = Vector3(side * H * 0.2, sh_y, 0)
 		torso.add_child(arm)
-		_part(arm, _sphere(H * 0.07), Vector3.ZERO)
-		_part(arm, _capsule(H * 0.05, H * 0.42), Vector3(side * H * 0.02, -H * 0.2, 0))
-		_part(arm, _sphere(H * 0.065), Vector3(side * H * 0.02, -H * 0.42, 0))
+		var delt := _part(arm, _sphere(H * 0.072), Vector3(side * H * 0.008, -H * 0.01, 0))
+		delt.scale = Vector3(1.0, 1.15, 1.0)
+		_part(arm, _capsule(H * 0.052, H * 0.21), Vector3(side * H * 0.012, -H * 0.11, 0))
+		_part(arm, _sphere(H * 0.045), Vector3(side * H * 0.016, -H * 0.215, 0))
+		var fore := _part(arm, _capsule(H * 0.044, H * 0.2), Vector3(side * H * 0.018, -H * 0.31, 0))
+		fore.scale = Vector3(1.0, 1.0, 0.85)
+		var palm := _part(arm, _sphere(H * 0.04), Vector3(side * H * 0.02, -H * 0.42, 0))
+		palm.scale = Vector3(0.6, 1.1, 1.0)
+		for fi in 4:
+			var fz := (fi - 1.5) * H * 0.016
+			_part(arm, _capsule(H * 0.0085, H * 0.055), Vector3(side * H * 0.02, -H * 0.465, fz))
+		var thumb := _part(arm, _capsule(H * 0.01, H * 0.045), Vector3(side * H * 0.01, -H * 0.43, -H * 0.035))
+		thumb.rotation.x = 0.6
 		if side < 0:
 			arm_l = arm
 		else:
@@ -130,10 +163,28 @@ func _build() -> void:
 	head = Node3D.new()
 	head.position = Vector3(0, torso_h + hr * 0.8, -H * 0.01)
 	torso.add_child(head)
-	_part(head, _sphere(hr), Vector3.ZERO)
+	var skull := _part(head, _sphere(hr), Vector3.ZERO)
+	skull.scale = Vector3(0.92, 1.05, 1.0)
+	var jaw := _part(head, _sphere(hr * 0.78), Vector3(0, -hr * 0.5, -hr * 0.12))
+	jaw.scale = Vector3(0.95, 0.62, 0.92)
+	var brow := _part(head, _capsule(hr * 0.16, hr * 1.4), Vector3(0, hr * 0.33, -hr * 0.82))
+	brow.rotation.z = PI / 2.0
+	var nose := _part(head, _sphere(hr * 0.15), Vector3(0, hr * 0.02, -hr * 0.98))
+	nose.scale = Vector3(0.8, 1.3, 0.9)
+	var mouth_m := Kit.flat(Color(0.08, 0.02, 0.05), 0.0, 1.0)
+	var mouth := _part(head, BoxMesh.new(), Vector3(0, -hr * 0.45, -hr * 0.8), mouth_m)
+	(mouth.mesh as BoxMesh).size = Vector3(hr * 0.95, hr * 0.16, hr * 0.12)
+	var tooth_m := Kit.flat(Color(0.95, 0.9, 0.82), 0.0, 0.5)
+	for ti in 8:
+		var tooth := _part(head, BoxMesh.new(), Vector3((ti - 3.5) * hr * 0.11, -hr * 0.42, -hr * 0.85), tooth_m)
+		(tooth.mesh as BoxMesh).size = Vector3(hr * 0.09, hr * 0.11, hr * 0.05)
 	var eye_m := Kit.glow(info["eye"], 3.0)
+	var socket_m := Kit.flat(Color(0.05, 0.02, 0.06), 0.0, 1.0)
 	for side in [-1, 1]:
-		_part(head, _sphere(hr * 0.17), Vector3(side * hr * 0.4, hr * 0.15, -hr * 0.88), eye_m)
+		_part(head, _sphere(hr * 0.22), Vector3(side * hr * 0.38, hr * 0.13, -hr * 0.8), socket_m)
+		_part(head, _sphere(hr * 0.13), Vector3(side * hr * 0.38, hr * 0.13, -hr * 0.92), eye_m)
+		var ear := _part(head, _sphere(hr * 0.22), Vector3(side * hr * 0.92, 0, 0))
+		ear.scale = Vector3(0.4, 1.0, 0.7)
 	match kind:
 		"sheep":
 			var wool := Kit.shader_mat(Kit.GIANT_SHADER, "giant")
@@ -183,6 +234,7 @@ func _build() -> void:
 		(s[0] as Node3D).add_child(cn)
 		var hp := int(info["hp"]) if s[2] == 1 or kind != "king" else 120
 		cores.append({"node": cn, "hp": hp, "max": hp, "alive": true, "order": int(s[2])})
+	_merge_parts()
 	# hook / aim collider
 	body = StaticBody3D.new()
 	body.collision_layer = 2
@@ -203,6 +255,35 @@ func _build() -> void:
 	danger.material_override = danger_mat
 	danger.visible = false
 	add_child(danger)
+
+## Fold the many body parts on each moving piece into one mesh per material
+## (hundreds of draw calls → a handful; matters a lot on phones).
+func _merge_parts() -> void:
+	var core_nodes := {}
+	for c in cores:
+		core_nodes[c["node"]] = true
+	for node: Node3D in [leg_l, leg_r, torso, arm_l, arm_r, head]:
+		var groups := {}
+		for ch in node.get_children():
+			if ch is MeshInstance3D and not core_nodes.has(ch) and ch.get_child_count() == 0:
+				var m: Material = ch.material_override
+				if not groups.has(m):
+					groups[m] = []
+				groups[m].append(ch)
+		for m in groups.keys():
+			var list: Array = groups[m]
+			if list.size() < 2:
+				continue
+			var st := SurfaceTool.new()
+			for mi: MeshInstance3D in list:
+				st.append_from(mi.mesh, 0, mi.transform)
+			var merged := MeshInstance3D.new()
+			merged.mesh = st.commit()
+			merged.material_override = m
+			node.add_child(merged)
+			for mi: MeshInstance3D in list:
+				node.remove_child(mi)
+				mi.free()
 
 func is_dead() -> bool:
 	return state == "dead"
