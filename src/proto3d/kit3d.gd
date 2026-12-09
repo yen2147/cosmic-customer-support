@@ -84,8 +84,7 @@ void sky() {
 	vec3 col = mix(hor, top, smoothstep(-0.02, 0.55, h));
 	vec3 p = floor(d * 220.0);
 	float s = fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-	float tw = 0.6 + 0.4 * sin(TIME * 2.0 + s * 40.0);
-	col += step(0.9965, s) * smoothstep(0.02, 0.25, h) * vec3(0.9, 0.9, 1.0) * tw;
+	col += step(0.9965, s) * smoothstep(0.02, 0.25, h) * vec3(0.9, 0.9, 1.0) * (0.6 + 0.4 * fract(s * 91.0));
 	vec3 md = normalize(moon_dir);
 	float m = dot(d, md);
 	col += smoothstep(0.9990, 0.9994, m) * vec3(1.0, 0.95, 0.82) * 2.0;

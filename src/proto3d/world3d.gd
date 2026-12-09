@@ -9,13 +9,21 @@ const Giant3D = preload("res://src/proto3d/giant3d.gd")
 
 const R := 200.0
 const TOWER_POS := Vector3(0, 0, 0)
-const STRIKE_R := 5.5
-const STRIKE_R_LOCK := 8.5
-const AUTO_STRIKE_R := 5.0
+const PERFECT_R := 6.0         # release inside this (from behind) = perfect slash
+const GOOD_R := 11.0           # release inside this = normal hit
+const BUMP_R := 1.6            # still holding this close = you bump off
+const FOCUS_R := 16.0          # bullet time while diving at a weak point from behind
+const FOCUS_SCALE := 0.3
+const CRASH_V := 40.0
+const RANK_S := 50000
+const RANK_A := 35000
+const BEST_PATH := "user://dream3d.cfg"
 const WAVES := [
 	[["sheep", 2]],
 	[["sheep", 2], ["clock", 2]],
-	[["king", 1], ["clock", 2], ["sheep", 1]],
+	[["sheep", 3], ["clock", 2]],
+	[["clock", 4], ["sheep", 2]],
+	[["king", 1], ["sheep", 2], ["clock", 2]],
 ]
 const WALLS := [Color(0.62, 0.56, 0.66), Color(0.68, 0.58, 0.5), Color(0.52, 0.58, 0.68), Color(0.7, 0.66, 0.56), Color(0.58, 0.5, 0.62), Color(0.5, 0.6, 0.6)]
 const ROOFS := [Color(0.16, 0.34, 0.42), Color(0.44, 0.16, 0.24), Color(0.22, 0.22, 0.36), Color(0.18, 0.44, 0.38), Color(0.5, 0.3, 0.2)]
@@ -46,6 +54,27 @@ var lock_giant = null
 var lock_core = null
 var hint := ""
 var running := true
+var low_quality := false
+var score := 0
+var rank := ""
+var best_score := 0
+var new_best := false
+var perfect_strikes := 0
+var near_misses := 0
+var escapes := 0
+var toast := ""
+var toast_col := Color.WHITE
+var toast_t := 0.0
+var near_t := 0.0
+var white_flash := 0.0
+var strike_zone := ""          # "", "good", "perfect", "front"
+var focus := 0.0
+var fov_punch := 0.0
+var grab_giant = null
+var grab_t := 0.0
+var mash := 0
+var mash_need := 8
+var dmg_log := {}
 
 var inp := {"move": Vector2.ZERO, "gas": false, "hook": false, "dash": false, "slash": false, "lock": false}
 var yaw := 0.0
@@ -65,6 +94,11 @@ var _spawn_t := 0.0
 var _phase_t := 0.0
 var _hook_was := false
 var _rehook_t := 0.0
+var _bump_cd := 0.0
+var _near_cd := 0.0
+var _focus_s := 0.0
+var _roll := 0.0
+var _fov_base := 72.0
 var _retarget_t := 0.0
 var _cam_pos := Vector3.ZERO
 var _shake := 0.0
@@ -102,6 +136,7 @@ func _exit_tree() -> void:
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new()
+	we.name = "WorldEnvironment"
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -114,7 +149,9 @@ func _build_environment() -> void:
 	env.fog_light_color = Color(0.17, 0.12, 0.3)
 	env.fog_density = 0.004
 	env.fog_sky_affect = 0.1
-	env.glow_enabled = true
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	env.glow_enabled = not low_quality
 	env.glow_intensity = 0.9
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 0.9
@@ -126,12 +163,6 @@ func _build_environment() -> void:
 	moon.light_energy = 0.85
 	add_child(moon)
 	moon.look_at_from_position(Vector3(-0.45, 0.42, -0.78) * 100.0, Vector3.ZERO, Vector3.UP)
-	var warm := OmniLight3D.new()
-	warm.light_color = Color(1.0, 0.75, 0.4)
-	warm.light_energy = 2.5
-	warm.omni_range = 70.0
-	warm.position = Vector3(0, 52, 0)
-	add_child(warm)
 
 func _build_island() -> void:
 	var ground := MeshInstance3D.new()
@@ -436,11 +467,21 @@ func alive_giants() -> Array:
 func speed() -> float:
 	return player.velocity.length()
 
+func core_dist() -> float:
+	if lock_core == null or not is_instance_valid(lock_giant):
+		return 999.0
+	return (player.global_position + Vector3(0, 0.9, 0)).distance_to(lock_giant.core_pos(lock_core))
+
 func _banner(t: String, sub: String, col: Color, dur: float = 1.4) -> void:
 	big_text = t
 	big_sub = sub
 	big_col = col
 	big_t = dur
+
+func _toast(t: String, col: Color) -> void:
+	toast = t
+	toast_col = col
+	toast_t = 1.2
 
 func _hitstop(ms: int) -> void:
 	_hitstop_until = maxi(_hitstop_until, Time.get_ticks_msec() + ms)
@@ -457,6 +498,9 @@ func _sfx(n: String, pitch_var: float = 0.06, vol: float = 0.0) -> void:
 	if au != null:
 		au.sfx(n, pitch_var, vol)
 
+func _add_score(pts: int) -> void:
+	score += int(pts * (1.0 + combo * 0.1))
+
 # ------------------------------------------------------------------ loop
 
 func _process(delta: float) -> void:
@@ -469,16 +513,22 @@ func _process(delta: float) -> void:
 		ts = 0.04
 	elif now < _slow_until:
 		ts = _slow_scale
+	_focus_s = lerpf(_focus_s, focus, 1.0 - exp(-14.0 * minf(delta / maxf(Engine.time_scale, 0.04), 0.05)))
+	if _focus_s > 0.02:
+		ts = minf(ts, lerpf(1.0, FOCUS_SCALE, _focus_s))
 	Engine.time_scale = ts
 	var dt := minf(delta, 1.0 / 20.0 * maxf(ts, 0.04))
 	step(dt)
-	_update_camera(dt, minf(delta / maxf(ts, 0.04), 0.05))
+	_update_camera(minf(delta / maxf(ts, 0.04), 0.05))
 
 func step(dt: float) -> void:
 	_phase_t += dt
 	big_t -= dt
+	toast_t -= dt
+	near_t -= dt
 	red_flash = maxf(0.0, red_flash - dt * 2.0)
 	blue_flash = maxf(0.0, blue_flash - dt * 1.5)
+	white_flash = maxf(0.0, white_flash - dt * 3.0)
 	warn_t = maxf(0.0, warn_t - dt)
 	look_idle += dt
 	perfect_buff = maxf(0.0, perfect_buff - dt)
@@ -512,22 +562,33 @@ func step(dt: float) -> void:
 func _player_tick(dt: float) -> void:
 	var b := cam_basis()
 	var can_act := phase == "play" or phase == "intro"
-	# One button: hold = fly. The thread goes to the auto-targeted weak point (or a building
-	# toward it when out of reach), reels in automatically, and re-fires after every strike.
 	if can_act:
 		_auto_target(dt)
 	var hook_now: bool = inp["hook"] and can_act
+	var pressed := hook_now and not _hook_was
+	var released := _hook_was and not hook_now
+	_hook_was = hook_now
+	focus = 0.0
+	strike_zone = ""
+	if grab_giant != null:
+		_grab_tick(dt, pressed or bool(inp["dash"]))
+		player.step(dt, {}, b)
+		_update_aim()
+		return
 	_rehook_t -= dt
+	_bump_cd -= dt
+	_near_cd -= dt
+	# HOLD = fly at the target. RELEASE = slash (timing and angle decide how well).
+	if released and can_act:
+		_release_slash()
 	if hook_now:
 		if not player.hooked and _rehook_t <= 0.0:
-			_fire_hook(not _hook_was)
+			_fire_hook(pressed)
 			_rehook_t = 0.22
-		elif player.hooked and player.anchor_giant == null and lock_core != null and is_instance_valid(lock_giant):
-			if player.hand().distance_to(lock_giant.core_pos(lock_core)) < Player3D.HOOK_RANGE * 0.9:
-				_fire_hook(false)
-	elif _hook_was:
+		elif player.hooked and player.anchor_giant == null and _giant_hookable():
+			_fire_hook(false)
+	elif player.hooked:
 		player.release()
-	_hook_was = hook_now
 	if inp["lock"] and can_act:
 		_cycle_lock()
 		_retarget_t = 2.0
@@ -535,16 +596,40 @@ func _player_tick(dt: float) -> void:
 		player.dash(_dodge_dir(b))
 		_sfx("whoosh", 0.1)
 		_check_perfect()
-	player.gas = 100.0
+	# dive guidance: swing around to the giant's back, then straight at the weak point
 	player.homing = false
-	if player.hooked and player.anchor_giant != null and is_instance_valid(player.anchor_giant) and player.anchor_giant == lock_giant and lock_core != null:
+	var cd := core_dist()
+	var behind := false
+	if cd < 900.0:
 		var cpos: Vector3 = lock_giant.core_pos(lock_core)
-		player.homing = true
-		player.home_pos = cpos
-		player.anchor_local = (lock_giant as Node3D).to_local(cpos)
-	var step_inp := {"move": inp["move"], "gas": hook_now}
-	player.step(dt, step_inp if can_act else {"move": Vector2.ZERO, "gas": false}, b)
+		behind = lock_giant.is_behind(player.global_position)
+		if player.hooked and player.anchor_giant == lock_giant:
+			var gh: float = lock_giant.H
+			var aim := cpos
+			if not behind:
+				aim = cpos + lock_giant.back_dir() * gh * 0.55 + Vector3(0, gh * 0.05, 0)
+			player.homing = true
+			player.home_pos = aim
+			player.home_cap = 40.0 if behind and cd < 26.0 else 60.0
+			player.anchor_local = (lock_giant as Node3D).to_local(aim)
+		if hook_now and behind and cd < FOCUS_R and cd > BUMP_R and player.anchor_giant == lock_giant:
+			focus = 1.0
+		if cd < GOOD_R:
+			if not behind:
+				strike_zone = "front"
+			elif cd <= PERFECT_R:
+				strike_zone = "perfect"
+			else:
+				strike_zone = "good"
+	_avoid_walls(dt)
+	player.step(dt, {"move": inp["move"], "gas": hook_now and player.gas > 0.5} if can_act else {"move": Vector2.ZERO, "gas": false}, b)
 	max_speed = maxf(max_speed, speed())
+	if can_act:
+		if player.last_impact > CRASH_V and player.invuln <= 0.0:
+			_crash()
+		if hook_now and cd < BUMP_R and _bump_cd <= 0.0:
+			_bump()
+		_near_miss()
 	# wind wall at the island's rim: bends you back toward the city
 	var hp2 := Vector2(player.global_position.x, player.global_position.z)
 	if hp2.length() > R - 25.0:
@@ -559,16 +644,180 @@ func _player_tick(dt: float) -> void:
 		player.velocity = Vector3.ZERO
 		player.release()
 		player.hp -= 15.0
+		_log_dmg("fall", 15.0)
 		red_flash = 1.0
 		_banner("墜入雲海", "夢光 -15", Color(1, 0.5, 0.5), 1.2)
 	_validate_lock()
-	# strikes
-	if can_act:
-		if inp["slash"]:
-			_try_strike(false)
-		elif player.slash_t <= 0.0 and _core_near(AUTO_STRIKE_R):
-			_try_strike(true)
 	_update_aim()
+
+func _ray_len(origin: Vector3, dir: Vector3, ln: float, mask: int) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * ln, mask)
+	return space.intersect_ray(q)
+
+## Weak point in reach with a clear line (no building in between).
+func _giant_hookable() -> bool:
+	if lock_core == null or not is_instance_valid(lock_giant):
+		return false
+	var hand: Vector3 = player.hand()
+	var cp: Vector3 = lock_giant.core_pos(lock_core)
+	var d := hand.distance_to(cp)
+	if d > Player3D.HOOK_RANGE * 0.9:
+		return false
+	var h := _ray_len(hand, (cp - hand) / maxf(d, 0.01), d, 1)
+	return h.is_empty() or hand.distance_to(h["position"]) > d - 3.0
+
+func _release_slash() -> void:
+	player.slash_t = 0.28
+	player.slash_side = -player.slash_side
+	var pp: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+	var best = null
+	var best_d := INF
+	for g in alive_giants():
+		for c in g.active_cores():
+			var d := pp.distance_to(g.core_pos(c))
+			if d < best_d:
+				best_d = d
+				best = [g, c]
+	if best == null or best_d > GOOD_R:
+		if best_d < GOOD_R + 8.0:
+			_toast("太遠了！靠近金圈再放開", Color(0.8, 0.8, 0.9))
+			_sfx("slash", 0.2, -10.0)
+		return
+	var g = best[0]
+	var c: Dictionary = best[1]
+	if not g.is_behind(pp):
+		_blocked(g, c)
+		return
+	_strike(g, c, speed(), best_d <= PERFECT_R or perfect_buff > 0.0)
+
+func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
+	var cp: Vector3 = g.core_pos(c)
+	var dmg := int(c["max"]) + 40 if perfect else int(22.0 + spd * 1.1)
+	var res: String = g.hit_core(c, dmg)
+	perfect_buff = 0.0
+	combo += 1
+	combo_t = 6.0
+	best_combo = maxi(best_combo, combo)
+	_add_score((300 + int(spd * 4.0)) if perfect else 100)
+	player.gas = minf(100.0, player.gas + (15.0 if perfect else 5.0))
+	if perfect:
+		perfect_strikes += 1
+		_popup(cp + Vector3(0, 1.4, 0), "完美 %d" % dmg, Color(1.0, 0.35, 0.3), 1.35)
+		_sparks(cp, Color(1.0, 0.8, 0.35), 56)
+	else:
+		_popup(cp + Vector3(0, 1.2, 0), str(dmg), Color(1.0, 0.92, 0.6), 1.0)
+		_sparks(cp, Color(1.0, 0.8, 0.35), 24)
+	_slash_flash(cp, player.velocity)
+	_hitstop(130 if perfect else 60)
+	shake(0.6 if perfect else 0.3)
+	_sfx("crit" if perfect else "slash", 0.08)
+	player.release()
+	_rehook_t = 0.3
+	var through: Vector3 = player.velocity.normalized() if player.velocity.length() > 1.0 else -cam_basis().z
+	player.velocity = through * maxf(spd * 0.85, 18.0) + Vector3(0, 7.0, 0)
+	match res:
+		"core":
+			_banner("夢核破碎！", "下一個夢核露出來了", Color(1.0, 0.85, 0.4), 1.0)
+			_sfx("shatter")
+		"kill":
+			_kill_cam(g, cp)
+		_:
+			if perfect:
+				_banner("完美斬擊！", "", Color(1.0, 0.5, 0.4), 0.7)
+			else:
+				_toast("命中！金圈裡放開＝完美斬擊", Color(1.0, 0.92, 0.6))
+
+func _kill_cam(g, cp: Vector3) -> void:
+	kills += 1
+	_add_score(1500 if g.is_boss() else 500)
+	player.gas = minf(100.0, player.gas + 20.0)
+	_slowmo(0.12, 950)
+	white_flash = 1.0
+	fov_punch = 14.0
+	shake(1.0)
+	_banner("永夜之王 淨化！" if g.is_boss() else "淨化！", ("%d 連斬" % combo) if combo > 1 else "", Color(0.6, 0.95, 1.0), 1.4)
+	_sfx("topple", 0.05)
+	_sfx("shatter", 0.1)
+	_ink_burst(cp, g.H)
+	_drop_shards(cp, 7 if g.is_boss() else 5)
+
+func _blocked(g, c: Dictionary) -> void:
+	var cp: Vector3 = g.core_pos(c)
+	_sparks(cp, Color(0.55, 0.75, 1.0), 20)
+	_sfx("block", 0.05)
+	_toast("被擋下！要從背後斬", Color(1.0, 0.55, 0.5))
+	var away: Vector3 = player.global_position - g.chest()
+	away.y = 0
+	away = away.normalized() if away.length() > 0.1 else Vector3.BACK
+	player.release()
+	player.velocity = away * 16.0 + Vector3(0, 6.0, 0)
+	_rehook_t = 0.4
+	shake(0.3)
+
+func _bump() -> void:
+	_bump_cd = 0.8
+	player.release()
+	var v: Vector3 = player.velocity
+	player.velocity = (-v.normalized() if v.length() > 1.0 else Vector3.BACK) * 12.0 + Vector3(0, 8.0, 0)
+	_rehook_t = 0.45
+	_sfx("block", 0.1, -4.0)
+	_toast("撞上了！要在金圈裡放開才會斬", Color(1.0, 0.7, 0.4))
+	shake(0.3)
+
+func _log_dmg(k: String, v: float) -> void:
+	dmg_log[k] = float(dmg_log.get(k, 0.0)) + v
+
+func _crash() -> void:
+	_log_dmg("crash", 8.0)
+	player.hp -= 8.0
+	player.release()
+	player.velocity = -player.velocity * 0.25 + Vector3(0, 4.0, 0)
+	player.invuln = 1.0
+	_rehook_t = 0.5
+	combo = 0
+	red_flash = 0.7
+	shake(0.8)
+	_hitstop(70)
+	_sfx("hit_player", 0.1)
+	_toast("撞牆！夢光 -8", Color(1.0, 0.45, 0.45))
+
+## Bends the flight path away from a wall coming up fast (you still crash if you force it).
+func _avoid_walls(dt: float) -> void:
+	var spd := speed()
+	if spd < 18.0 or player.is_on_floor():
+		return
+	var v: Vector3 = player.velocity / spd
+	var o: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+	var h := _ray_len(o, v, spd * 0.35, 1)
+	if h.is_empty():
+		return
+	var n: Vector3 = h["normal"]
+	var closeness := 1.0 - o.distance_to(h["position"]) / (spd * 0.35)
+	var into: float = -player.velocity.dot(n)
+	if into > 0.0:
+		player.velocity += n * into * clampf(closeness * 10.0 * dt, 0.0, 0.9)
+		player.velocity += Vector3.UP * spd * closeness * 1.5 * dt
+
+func _near_miss() -> void:
+	if _near_cd > 0.0 or speed() < 30.0 or player.is_on_floor():
+		return
+	var v: Vector3 = player.velocity.normalized()
+	var right := v.cross(Vector3.UP)
+	if right.length() < 0.1:
+		return
+	right = right.normalized()
+	var o: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+	for d: Vector3 in [right, -right, Vector3.DOWN]:
+		if not _ray_len(o, d, 3.2, 1).is_empty():
+			_near_cd = 1.0
+			near_misses += 1
+			player.gas = minf(100.0, player.gas + 6.0)
+			combo_t = maxf(combo_t, 3.0)
+			_add_score(50)
+			near_t = 0.9
+			_sfx("whoosh", 0.05, -2.0)
+			return
 
 func _core_near(r: float) -> bool:
 	var pp: Vector3 = player.global_position + Vector3(0, 0.9, 0)
@@ -618,9 +867,9 @@ func _dodge_dir(b: Basis) -> Vector3:
 	var pp: Vector3 = player.hand()
 	for g in alive_giants():
 		if g.state == "windup":
-			var away: Vector3 = pp - g.target_point
 			if g.attack_kind == "stomp":
 				return Vector3(0, 1, 0)
+			var away: Vector3 = pp - g.target_point
 			away.y = maxf(away.y, 0.0)
 			if away.length() < 0.5:
 				away = b.x
@@ -633,21 +882,17 @@ func _update_aim() -> void:
 	aim_ok = t.get("ok", false)
 	aim_dist = t.get("dist", 0.0)
 
-## Where the thread would land. Locked → the giant's shoulder next to the weak point.
+## Where the thread lands. Target in reach and visible → the giant; otherwise a building
+## in the giant's direction (or in front of the camera with no target).
 func _hook_target(assist: bool) -> Dictionary:
 	var hand: Vector3 = player.hand()
 	if lock_core != null and is_instance_valid(lock_giant):
 		var cp: Vector3 = lock_giant.core_pos(lock_core)
-		var side := Vector3(hand.x - cp.x, 0, hand.z - cp.z)
-		side = side.normalized() if side.length() > 0.1 else Vector3.RIGHT
-		var gh: float = lock_giant.H
-		var pt: Vector3 = cp + side * minf(1.2, gh * 0.04)
-		var dd := hand.distance_to(pt)
-		if dd < Player3D.HOOK_RANGE:
-			return {"ok": true, "point": pt, "giant": lock_giant, "dist": dd}
+		var dd := hand.distance_to(cp)
+		if _giant_hookable():
+			return {"ok": true, "point": cp, "giant": lock_giant, "dist": dd}
 		if not assist:
 			return {"ok": false, "dist": dd}
-		# out of reach: swing toward the giant on a building that is in its direction
 		var tdir := Vector3(cp.x - hand.x, 0, cp.z - hand.z).normalized()
 		for elev: float in [0.35, 0.6, 0.18, 0.9]:
 			for off: float in [0.0, 0.3, -0.3, 0.6, -0.6]:
@@ -657,10 +902,10 @@ func _hook_target(assist: bool) -> Dictionary:
 					continue
 				var hp: Vector3 = h["position"]
 				var hd := hand.distance_to(hp)
-				if hd > 14.0 and hp.y > 3.0:
+				var col: Object = h["collider"]
+				if hd > 14.0 and hp.y > 3.0 and not (col != null and col.has_meta("giant")):
 					return {"ok": true, "point": hp, "giant": null, "dist": hd}
 		return {"ok": false, "dist": dd}
-		# out of range: fall back to the city in front of the camera, to swing closer
 	var b := cam_basis()
 	var origin := camera.global_position if camera != null else hand
 	var fwd := -b.z
@@ -679,16 +924,10 @@ func _hook_target(assist: bool) -> Dictionary:
 		return {"ok": false, "dist": 0.0}
 	var p: Vector3 = hit["position"]
 	var dist := hand.distance_to(p)
-	var giant = null
-	var col: Object = hit["collider"]
-	if col != null and col.has_meta("giant"):
-		giant = col.get_meta("giant")
-	return {"ok": dist < Player3D.HOOK_RANGE and dist > 2.5 and p.y > 1.0, "point": p, "giant": giant, "dist": dist}
+	return {"ok": dist < Player3D.HOOK_RANGE and dist > 2.5 and p.y > 1.0, "point": p, "giant": null, "dist": dist}
 
 func _ray(origin: Vector3, dir: Vector3) -> Dictionary:
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * (Player3D.HOOK_RANGE + 12.0), 1 | 2)
-	return space.intersect_ray(q)
+	return _ray_len(origin, dir, Player3D.HOOK_RANGE + 12.0, 1 | 2)
 
 func _fire_hook(loud: bool = true) -> void:
 	var t := _hook_target(true)
@@ -698,13 +937,6 @@ func _fire_hook(loud: bool = true) -> void:
 		return
 	player.attach(t["point"], t.get("giant"))
 	_sfx("whoosh", 0.15, -6.0)
-	if t.get("giant") != null and lock_giant == null:
-		_lock_on(t["giant"])
-
-func _lock_on(g) -> void:
-	lock_giant = g
-	var cs: Array = g.active_cores()
-	lock_core = cs[0] if not cs.is_empty() else null
 
 func _cycle_lock() -> void:
 	var best = null
@@ -722,8 +954,6 @@ func _cycle_lock() -> void:
 				best_s = s
 				best = [g, c]
 	if best == null:
-		lock_giant = null
-		lock_core = null
 		return
 	lock_giant = best[0]
 	lock_core = best[1]
@@ -740,77 +970,16 @@ func _validate_lock() -> void:
 		var cs: Array = lock_giant.active_cores()
 		lock_core = cs[0] if not cs.is_empty() else null
 
-func _try_strike(auto: bool) -> void:
-	player.slash_t = 0.28
-	player.slash_side = -player.slash_side
-	var best = null
-	var best_d := INF
-	var pp: Vector3 = player.global_position + Vector3(0, 0.9, 0)
-	var spd := speed()
-	for g in alive_giants():
-		for c in g.active_cores():
-			var d := pp.distance_to(g.core_pos(c))
-			var reach := STRIKE_R
-			if g == lock_giant and spd > 10.0:
-				reach = STRIKE_R_LOCK
-			if d < reach and d < best_d:
-				best_d = d
-				best = [g, c]
-	if best == null:
-		if not auto:
-			_sfx("slash", 0.2, -10.0)
-		return
-	_strike(best[0], best[1], spd)
-
-func _strike(g, c: Dictionary, spd: float) -> void:
-	var cp: Vector3 = g.core_pos(c)
-	var crit := spd >= 30.0 or perfect_buff > 0.0
-	var dmg := int(35.0 + spd * 5.5)
-	if crit:
-		dmg = int(dmg * 1.7)
-	var res: String = g.hit_core(c, dmg)
-	perfect_buff = 0.0
-	combo += 1
-	combo_t = 6.0
-	best_combo = maxi(best_combo, combo)
-	player.gas = minf(100.0, player.gas + 6.0)
-	_popup(cp + Vector3(0, 1.2, 0), str(dmg), Color(1.0, 0.35, 0.3) if crit else Color(1.0, 0.92, 0.6), 1.25 if crit else 1.0)
-	_sparks(cp, Color(1.0, 0.8, 0.35), 46 if crit else 28)
-	_slash_flash(cp, player.velocity)
-	_hitstop(110 if crit else 70)
-	shake(0.55 if crit else 0.35)
-	_sfx("crit" if crit else "slash", 0.08)
-	# carry through
-	if player.hooked and player.anchor_giant == g:
-		player.release()
-	var through: Vector3 = player.velocity.normalized() if player.velocity.length() > 1.0 else -cam_basis().z
-	player.velocity = through * maxf(spd * 0.8, 14.0) + Vector3(0, 6.0, 0)
-	match res:
-		"core":
-			_banner("夢核破碎！", "再攻擊下一個夢核", Color(1.0, 0.85, 0.4), 1.0)
-			_sfx("shatter")
-		"kill":
-			kills += 1
-			player.gas = minf(100.0, player.gas + 15.0)
-			_slowmo(0.22, 650)
-			_banner("淨化！" if not g.is_boss() else "永夜之王 淨化！", ("%d 連斬" % combo) if combo > 1 else "", Color(0.6, 0.95, 1.0), 1.3)
-			_sfx("topple", 0.05)
-			_drop_shards(cp, 7 if g.is_boss() else 5)
-			shake(0.8)
-		_:
-			if crit:
-				_banner("暴擊！", "", Color(1.0, 0.45, 0.4), 0.6)
-
 func _check_perfect() -> void:
 	var pp: Vector3 = player.hand()
 	for g in alive_giants():
-		if g.state != "windup" or g.st_t > 0.65:
+		if g.state != "windup" or g.st_t > 0.5:
 			continue
 		var inside := false
 		if g.attack_kind == "stomp":
 			inside = Vector2(pp.x - g.target_point.x, pp.z - g.target_point.z).length() < g.danger_r * 1.2 and pp.y < 7.0
 		else:
-			inside = pp.distance_to(g.target_point) < g.danger_r * 1.6
+			inside = pp.distance_to(g.target_point) < g.danger_r * 1.5
 		if inside:
 			perfects += 1
 			perfect_buff = 4.0
@@ -819,12 +988,13 @@ func _check_perfect() -> void:
 			g.stun(2.2)
 			_slowmo(0.18, 900)
 			blue_flash = 1.0
-			_banner("完美閃避！", "下一擊必定暴擊", Color(0.5, 0.9, 1.0), 1.3)
+			_add_score(250)
+			_banner("完美閃避！", "下一擊必定完美斬擊", Color(0.5, 0.9, 1.0), 1.3)
 			_sfx("buff", 0.0)
 			return
 
 func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -> void:
-	if not player_alive():
+	if not player_alive() or grab_giant != null:
 		return
 	var pp: Vector3 = player.hand()
 	var hit := false
@@ -832,26 +1002,96 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 		hit = Vector2(pp.x - point.x, pp.z - point.z).length() < radius and pp.y < 5.5
 		shake(0.6)
 		_sparks(point + Vector3(0, 0.5, 0), Color(0.6, 0.5, 1.0), 40)
+	elif kind == "grab":
+		hit = pp.distance_to(point) < radius
 	else:
 		hit = pp.distance_to(point) < radius - 0.6
 	if not hit:
+		if pp.distance_to(point) < radius + 3.0 and kind != "stomp":
+			_toast("好險！", Color(0.9, 0.9, 1.0))
 		return
 	if player.invuln > 0.0:
 		return
+	if kind == "grab":
+		_start_grab(g)
+		return
 	player.hp -= dmg
+	_log_dmg(kind, dmg)
 	var away: Vector3 = (player.global_position - g.chest())
 	away.y = 0
 	away = away.normalized() if away.length() > 0.1 else Vector3.BACK
-	player.velocity = away * 20.0 + Vector3(0, 8.0, 0)
+	player.velocity = away * 22.0 + Vector3(0, 8.0, 0)
 	player.release()
 	_rehook_t = 0.6
-	player.invuln = 1.4
+	player.invuln = 1.2
 	combo = 0
 	red_flash = 1.0
 	shake(1.0)
 	_hitstop(90)
 	_sfx("hit_player", 0.05)
 	_banner("被擊中！", "夢光 -%d" % dmg, Color(1.0, 0.45, 0.45), 0.9)
+
+func _start_grab(g) -> void:
+	grab_giant = g
+	g.state = "hold"
+	grab_t = 1.8
+	mash = 0
+	mash_need = 10 if g.is_boss() else 8
+	player.grabbed = true
+	player.release()
+	combo = 0
+	red_flash = 0.6
+	shake(0.8)
+	_hitstop(100)
+	_sfx("hit_player", 0.05)
+	_banner("被抓住了！", "快連打「飛」掙脫！", Color(1.0, 0.6, 0.3), 1.6)
+
+func _grab_tick(dt: float, tap: bool) -> void:
+	if not is_instance_valid(grab_giant) or grab_giant.is_dead():
+		grab_giant = null
+		player.grabbed = false
+		return
+	player.global_position = grab_giant.hand_pos() - Vector3(0, 0.9, 0)
+	grab_t -= dt
+	if tap:
+		mash += 1
+		shake(0.2)
+		_sfx("click", 0.2, -2.0)
+	if mash >= mash_need:
+		_end_grab(true)
+	elif grab_t <= 0.0:
+		_end_grab(false)
+
+func _end_grab(escaped: bool) -> void:
+	var g = grab_giant
+	grab_giant = null
+	player.grabbed = false
+	var away: Vector3 = player.global_position - g.chest()
+	away.y = 0
+	away = away.normalized() if away.length() > 0.1 else Vector3.BACK
+	if escaped:
+		g.stun(1.8)
+		player.velocity = away * 26.0 + Vector3(0, 14.0, 0)
+		player.invuln = 1.0
+		_slowmo(0.25, 500)
+		blue_flash = 1.0
+		escapes += 1
+		_add_score(200)
+		_banner("掙脫！", "反擊的機會！", Color(0.5, 0.9, 1.0), 1.1)
+		_sfx("buff")
+	else:
+		g.state = "recover"
+		g.st_t = 0.8
+		player.hp -= 35.0
+		_log_dmg("grab", 35.0)
+		player.velocity = away * 22.0 + Vector3(0, 10.0, 0)
+		player.invuln = 1.5
+		red_flash = 1.0
+		shake(1.2)
+		_hitstop(120)
+		_sfx("hit_player")
+		_banner("被捏住了！", "夢光 -35", Color(1.0, 0.45, 0.45), 1.1)
+	_rehook_t = 0.4
 
 func on_tower_hit(_g, dmg: int) -> void:
 	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX)
@@ -861,6 +1101,71 @@ func on_tower_hit(_g, dmg: int) -> void:
 	lamp_mat.albedo_color = Color(1.0, 0.3, 0.3) * 3.0
 	var tw := create_tween()
 	tw.tween_property(lamp_mat, "albedo_color", Color(1.0, 0.78, 0.45) * 2.6, 0.6)
+
+func on_giant_fall(g) -> void:
+	var gp: Vector3 = g.global_position
+	var d: float = player.global_position.distance_to(gp)
+	shake(clampf(1.1 - d / 140.0, 0.0, 0.9))
+	_sfx("topple", 0.1, -4.0)
+	var ps := CPUParticles3D.new()
+	ps.one_shot = true
+	ps.explosiveness = 1.0
+	ps.amount = 40
+	ps.lifetime = 1.6
+	ps.local_coords = false
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	ps.emission_ring_axis = Vector3.UP
+	ps.emission_ring_radius = g.H * 0.4
+	ps.emission_ring_inner_radius = g.H * 0.2
+	ps.emission_ring_height = 0.5
+	ps.direction = Vector3(0, 0.3, 0)
+	ps.spread = 80.0
+	ps.initial_velocity_min = 6.0
+	ps.initial_velocity_max = 14.0
+	ps.gravity = Vector3(0, -2, 0)
+	ps.scale_amount_min = 2.0
+	ps.scale_amount_max = 4.0
+	var sm := SphereMesh.new()
+	sm.radius = 0.6
+	sm.height = 1.2
+	sm.radial_segments = 6
+	sm.rings = 3
+	ps.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.45, 0.4, 0.6)
+	ps.material_override = m
+	add_child(ps)
+	ps.global_position = Vector3(gp.x, 0.5, gp.z)
+	ps.emitting = true
+	get_tree().create_timer(2.5, true, false, true).timeout.connect(ps.queue_free)
+
+## Nightmare "ink" bursting from a purified weak point.
+func _ink_burst(p: Vector3, h: float) -> void:
+	var ps := CPUParticles3D.new()
+	ps.one_shot = true
+	ps.explosiveness = 0.9
+	ps.amount = 60 if not low_quality else 30
+	ps.lifetime = 1.4
+	ps.local_coords = false
+	ps.direction = Vector3.UP
+	ps.spread = 180.0
+	ps.initial_velocity_min = 6.0
+	ps.initial_velocity_max = 18.0 + h * 0.3
+	ps.gravity = Vector3(0, -9, 0)
+	ps.scale_amount_min = 0.8
+	ps.scale_amount_max = 2.2
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	ps.mesh = sm
+	ps.material_override = Kit.glow(Color(0.55, 0.25, 0.9), 1.6)
+	add_child(ps)
+	ps.global_position = p
+	ps.emitting = true
+	get_tree().create_timer(2.0, true, false, true).timeout.connect(ps.queue_free)
 
 # ------------------------------------------------------------------ waves
 
@@ -872,7 +1177,8 @@ func _start_wave(i: int) -> void:
 			_spawn_queue.append(String(grp[0]))
 	_spawn_t = 0.3
 	if i > 0:
-		_banner("第 %d 波" % (i + 1), "永夜之王現身！" if i == WAVES.size() - 1 else "更多巨夢逼近", Color(1.0, 0.85, 0.4), 2.2)
+		var last := i == WAVES.size() - 1
+		_banner("第 %d 波" % (i + 1), "永夜之王現身！" if last else "巨夢變得更兇猛了", Color(1.0, 0.85, 0.4), 2.2)
 
 func _spawn_tick(dt: float) -> void:
 	if _spawn_queue.is_empty():
@@ -880,14 +1186,15 @@ func _spawn_tick(dt: float) -> void:
 	_spawn_t -= dt
 	if _spawn_t > 0.0:
 		return
-	_spawn_t = 1.8
+	_spawn_t = 1.8 if wave < 2 else 1.1
 	var k: String = _spawn_queue.pop_front()
 	var g := Giant3D.new()
 	add_child(g)
 	g.setup(self, k)
+	g.windup_k = maxf(0.7, 1.0 - 0.06 * wave)
 	var f := -cam_basis().z
 	var base_a := atan2(f.z, f.x)
-	var a := base_a + _rng.randf_range(-1.0, 1.0)
+	var a := base_a + _rng.randf_range(-1.2, 1.2)
 	var rr := R - 45.0
 	g.global_position = Vector3(cos(a) * rr, 0, sin(a) * rr)
 	g.rotation.y = atan2(g.global_position.x, g.global_position.z)
@@ -907,6 +1214,23 @@ func _end(won: bool) -> void:
 	phase = "won" if won else "lost"
 	_slowmo(0.3, 1200)
 	player.release()
+	if won:
+		score += int(tower_hp) * 20 + int(maxf(player.hp, 0.0)) * 20
+	rank = "C"
+	if won:
+		rank = "B"
+		if score >= RANK_A:
+			rank = "A"
+		if score >= RANK_S:
+			rank = "S"
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	best_score = int(cfg.get_value("dream3d", "best", 0))
+	new_best = score > best_score
+	if new_best:
+		best_score = score
+		cfg.set_value("dream3d", "best", score)
+		cfg.save(BEST_PATH)
 	_sfx("victory" if won else "defeat", 0.0)
 	if won:
 		_banner("天亮了！", "眠城守住了", Color(1.0, 0.9, 0.5), 3.0)
@@ -1028,12 +1352,13 @@ func _shard_tick(dt: float) -> void:
 			n.queue_free()
 			shards.erase(s)
 
+
 # ------------------------------------------------------------------ camera
 
-func _update_camera(_dt: float, real_dt: float) -> void:
+func _update_camera(real_dt: float) -> void:
 	if camera == null:
 		return
-	if lock_core != null and is_instance_valid(lock_giant) and look_idle > 0.35 and phase == "play":
+	if lock_core != null and is_instance_valid(lock_giant) and look_idle > 0.35 and phase == "play" and grab_giant == null:
 		var pivot0: Vector3 = player.global_position + Vector3(0, 1.6, 0)
 		var d: Vector3 = (lock_giant.core_pos(lock_core) - pivot0)
 		if d.length() > 3.0:
@@ -1047,10 +1372,10 @@ func _update_camera(_dt: float, real_dt: float) -> void:
 	var spd := speed()
 	var pivot: Vector3 = player.global_position + Vector3(0, 1.7, 0)
 	var dist := lerpf(6.0, 9.5, clampf(spd / 45.0, 0.0, 1.0))
+	if grab_giant != null:
+		dist = 11.0
 	var want := pivot + b.z * dist + Vector3(0, 0.9, 0)
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(pivot, want, 1)
-	var hit := space.intersect_ray(q)
+	var hit := _ray_len(pivot, (want - pivot).normalized(), pivot.distance_to(want), 1)
 	if not hit.is_empty():
 		want = (hit["position"] as Vector3) + (pivot - want).normalized() * 0.5
 	_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-18.0 * real_dt))
@@ -1058,6 +1383,13 @@ func _update_camera(_dt: float, real_dt: float) -> void:
 		_cam_pos = want
 	_shake = maxf(0.0, _shake - real_dt * 2.2)
 	var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * _shake * 0.6
-	camera.global_transform = Transform3D(b, _cam_pos + sh)
-	var fov_t := 72.0 + clampf((spd - 12.0) * 0.55, 0.0, 22.0)
-	camera.fov = lerpf(camera.fov, fov_t, 1.0 - exp(-5.0 * real_dt))
+	# lean into the swing
+	var roll_t := 0.0
+	if not player.is_on_floor() and spd > 12.0:
+		roll_t = clampf(-player.velocity.dot(b.x) / 75.0, -0.32, 0.32)
+	_roll = lerpf(_roll, roll_t, 1.0 - exp(-4.0 * real_dt))
+	camera.global_transform = Transform3D(b * Basis(Vector3(0, 0, 1), _roll), _cam_pos + sh)
+	var fov_t := 72.0 + clampf((spd - 12.0) * 0.55, 0.0, 22.0) - _focus_s * 8.0
+	_fov_base = lerpf(_fov_base, fov_t, 1.0 - exp(-5.0 * real_dt))
+	fov_punch = maxf(0.0, fov_punch - real_dt * 18.0)
+	camera.fov = _fov_base + fov_punch

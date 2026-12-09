@@ -5,11 +5,11 @@ extends Node3D
 const Kit = preload("res://src/proto3d/kit3d.gd")
 
 const KINDS := {
-	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.45, "dmg": 11, "tower": 4,
+	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 20, "tower": 4, "turn": 1.5,
 		"body": Color(0.20, 0.16, 0.30), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
-	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 1.15, "dmg": 9, "tower": 3,
+	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 15, "tower": 3, "turn": 2.6,
 		"body": Color(0.24, 0.15, 0.10), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
-	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.6, "dmg": 18, "tower": 9,
+	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 30, "tower": 9, "turn": 1.1,
 		"body": Color(0.08, 0.07, 0.18), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
 }
 
@@ -22,7 +22,10 @@ var state := "walk"          # walk | windup | strike | recover | stun | tower |
 var st_t := 0.0
 var attack_cd := 2.0
 var tower_cd := 2.0
-var attack_kind := "swipe"   # swipe | stomp
+var attack_kind := "swipe"   # swipe | stomp | grab
+var windup_k := 1.0
+var cur_windup := 1.0
+var fell_done := false
 var target_point := Vector3.ZERO
 var danger_r := 5.0
 var cores: Array = []        # [{node, hp, max, alive, order}]
@@ -263,7 +266,10 @@ func tick(dt: float) -> void:
 		dead_t += dt
 		rotation.x = minf(1.35, dead_t * dead_t * 0.9)
 		position.y = -dead_t * 2.0
-		mat.set_shader_parameter("dissolve", clampf((dead_t - 0.6) / 1.8, 0.0, 1.0))
+		mat.set_shader_parameter("dissolve", clampf((dead_t - 0.9) / 1.7, 0.0, 1.0))
+		if dead_t > 1.1 and not fell_done:
+			fell_done = true
+			world.on_giant_fall(self)
 		if dead_t > 2.6:
 			queue_free()
 		return
@@ -273,9 +279,16 @@ func tick(dt: float) -> void:
 	attack_cd -= dt
 	match state:
 		"walk", "tower":
-			var near := Vector2(p.x - global_position.x, p.z - global_position.z).length() < H * 0.8 + 6.0 and p.y < H * 1.25
-			if near and attack_cd <= 0.0 and world.player_alive():
+			var hd := Vector2(p.x - global_position.x, p.z - global_position.z).length()
+			var engaged: bool = world.player_alive() and hd < H * 0.9 + 14.0 and p.y < H * 1.5
+			if engaged and attack_cd <= 0.0 and hd < H * 0.8 + 8.0:
 				_start_attack(p)
+			elif engaged:
+				# fighting stance: stop and turn to keep the weak point away from you
+				state = "walk"
+				var tp := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+				if tp.length() > 0.5:
+					_face(tp.normalized(), dt, float(info["turn"]))
 			elif to_tower.length() > stop_r:
 				state = "walk"
 				var dir := to_tower.normalized()
@@ -293,10 +306,13 @@ func tick(dt: float) -> void:
 					world.on_tower_hit(self, int(info["tower"]))
 		"windup":
 			st_t -= dt
+			if attack_kind == "grab" and st_t > 0.28:
+				target_point = target_point.lerp(p + Vector3(0, 0.9, 0), 1.0 - exp(-6.0 * dt))
+				danger.global_position = target_point
 			var dir := Vector3(target_point.x - global_position.x, 0, target_point.z - global_position.z)
 			if dir.length() > 0.5:
-				_face(dir.normalized(), dt * 0.5)
-			var fill := 1.0 - st_t / float(info["windup"])
+				_face(dir.normalized(), dt, float(info["turn"]) * 0.7)
+			var fill := 1.0 - st_t / cur_windup
 			danger_mat.set_shader_parameter("fill", fill)
 			if st_t <= 0.0:
 				state = "strike"
@@ -308,6 +324,8 @@ func tick(dt: float) -> void:
 			if st_t <= 0.0:
 				state = "recover"
 				st_t = 0.7
+		"hold":
+			pass
 		"recover", "stun":
 			st_t -= dt
 			if st_t <= 0.0:
@@ -316,11 +334,30 @@ func tick(dt: float) -> void:
 
 func _start_attack(p: Vector3) -> void:
 	state = "windup"
-	var w: float = info["windup"]
-	st_t = w
-	attack_cd = randf_range(3.6, 5.2) * (0.8 if kind == "clock" else 1.0)
+	cur_windup = float(info["windup"]) * windup_k
+	st_t = cur_windup
+	attack_cd = randf_range(2.2, 3.4) * (0.8 if kind == "clock" else 1.0)
+	danger_mat.set_shader_parameter("col", Color(1.0, 0.15, 0.2))
 	var low: bool = p.y < 6.0
-	if kind == "king" and low and randf() < 0.6:
+	var to_p := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+	var front: float = -global_basis.z.dot(to_p.normalized())
+	if front > 0.35 and to_p.length() < H * 0.6 + 7.0 and randf() < 0.55:
+		attack_kind = "grab"
+		cur_windup = maxf(0.6, cur_windup * 0.8)
+		st_t = cur_windup
+		target_point = p + Vector3(0, 0.9, 0)
+		danger_r = clampf(H * 0.2, 3.5, 6.0)
+		var gm := SphereMesh.new()
+		gm.radius = danger_r
+		gm.height = danger_r * 2.0
+		gm.radial_segments = 20
+		gm.rings = 10
+		danger.mesh = gm
+		danger.global_position = target_point
+		danger_mat.set_shader_parameter("col", Color(1.0, 0.55, 0.1))
+		var lp := to_local(target_point)
+		strike_arm = arm_r if lp.x >= 0.0 else arm_l
+	elif kind == "king" and low and randf() < 0.6:
 		attack_kind = "stomp"
 		target_point = Vector3(global_position.x, 0.0, global_position.z)
 		danger_r = H * 0.6
@@ -349,9 +386,25 @@ func _start_attack(p: Vector3) -> void:
 	danger.visible = true
 	danger_mat.set_shader_parameter("fill", 0.0)
 
-func _face(dir: Vector3, dt: float) -> void:
+func _face(dir: Vector3, dt: float, rate: float = 3.0) -> void:
 	var want := atan2(-dir.x, -dir.z)
-	rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-3.0 * dt))
+	rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-rate * dt))
+
+## True when p is on the giant's back side (where the weak points are).
+func is_behind(p: Vector3) -> bool:
+	var to_p := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+	if to_p.length() < 0.5:
+		return true
+	return global_basis.z.dot(to_p.normalized()) > -0.2
+
+func back_dir() -> Vector3:
+	var b := global_basis.z
+	b.y = 0
+	return b.normalized()
+
+func hand_pos() -> Vector3:
+	var a: Node3D = strike_arm if strike_arm != null else arm_r
+	return a.to_global(Vector3(0, -H * 0.42, 0))
 
 func _animate(dt: float) -> void:
 	var walking := state == "walk"
@@ -371,7 +424,7 @@ func _animate(dt: float) -> void:
 			if attack_kind == "stomp":
 				tl = Vector3(-2.8, 0, -0.3)
 				tr = Vector3(-2.8, 0, 0.3)
-				hips.position.y += H * 0.04 * (1.0 - st_t / float(info["windup"]))
+				hips.position.y += H * 0.04 * (1.0 - st_t / cur_windup)
 			elif strike_arm == arm_l:
 				tl = raise + Vector3(0, 0, -0.5)
 			else:
@@ -391,6 +444,11 @@ func _animate(dt: float) -> void:
 				tr = Vector3(-2.4, 0, 0.3)
 			elif ph > 1.8:
 				tr = Vector3(-0.7, 0, -0.5)
+		"hold":
+			if strike_arm == arm_l:
+				tl = Vector3(-1.5, 0, -0.3)
+			else:
+				tr = Vector3(-1.5, 0, 0.3)
 		"stun":
 			tl = Vector3(0.4, 0, -0.7)
 			tr = Vector3(0.4, 0, 0.7)

@@ -27,6 +27,10 @@ var _drag_look := false
 var _press_pos := Vector2.ZERO
 var _end_shown := false
 var _end_t := 0.0
+var low_quality := false
+var _fps_t := 0.0
+var _fps_frames := 0
+var _fps_checks := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -38,6 +42,11 @@ func _ready() -> void:
 		au.music("battle")
 	container = SubViewportContainer.new()
 	container.stretch = true
+	low_quality = Platform.is_mobile or touch_mode
+	# phones: render 3D at half resolution (upscaled smoothly); auto-drops further if slow
+	container.stretch_shrink = 2 if low_quality else 1
+	if low_quality:
+		Engine.max_fps = 60
 	container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.full_rect(container)
@@ -50,6 +59,7 @@ func _ready() -> void:
 		viewport.msaa_3d = Viewport.MSAA_2X
 	container.add_child(viewport)
 	world = DreamWorld.new()
+	world.low_quality = low_quality
 	viewport.add_child(world)
 	hud = Hud3D.new()
 	hud.world = world
@@ -61,6 +71,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	Engine.max_fps = 0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func rebuild() -> void:
@@ -75,6 +86,7 @@ func _on_resized() -> void:
 func _process(dt: float) -> void:
 	if world == null:
 		return
+	_auto_quality()
 	var now_captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if captured and not now_captured and world.running and world.phase == "play":
 		_pause()
@@ -273,14 +285,35 @@ func _resume() -> void:
 	if not touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+## Watches real frame rate for the first ~20 s and lowers the 3D resolution if it is slow.
+func _auto_quality() -> void:
+	if not world.running or _fps_checks >= 6:
+		return
+	_fps_frames += 1
+	_fps_t += get_process_delta_time() / maxf(Engine.time_scale, 0.04)
+	if _fps_t < 3.0:
+		return
+	var fps := _fps_frames / _fps_t
+	_fps_t = 0.0
+	_fps_frames = 0
+	_fps_checks += 1
+	if fps < 42.0 and container.stretch_shrink < 3:
+		container.stretch_shrink += 1
+		if not world.low_quality:
+			world.low_quality = true
+			var we: Node = world.get_node_or_null("WorldEnvironment")
+			if we != null:
+				(we as WorldEnvironment).environment.glow_enabled = false
+
 func _show_end() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var won: bool = world.phase == "won"
 	var t := int(world.play_time)
-	_panel("天亮了！眠城守住了" if won else "守夜失敗……", [
-		"時間 %d:%02d · 淨化 %d 隻巨夢" % [t / 60, t % 60, world.kills],
-		"最高連斬 %d · 完美閃避 %d 次 · 最高速度 %d m/s" % [world.best_combo, world.perfects, int(world.max_speed)],
-		"夢燈塔剩餘 %d%%" % int(world.tower_hp),
+	_panel(("評價 %s · 天亮了！" % world.rank) if won else "守夜失敗……（評價 C）", [
+		"分數 %d%s" % [world.score, "  ★ 新紀錄！" if world.new_best else "  （最佳 %d）" % world.best_score],
+		"時間 %d:%02d · 淨化 %d 隻 · 第 %d / %d 波" % [t / 60, t % 60, world.kills, world.wave + 1, world.WAVES.size()],
+		"完美斬擊 %d · 完美閃避 %d · 擦身而過 %d · 掙脫 %d" % [world.perfect_strikes, world.perfects, world.near_misses, world.escapes],
+		"最高連斬 %d · 最高速度 %d m/s · 夢燈塔剩 %d%%" % [world.best_combo, int(world.max_speed), int(world.tower_hp)],
 	], [
 		["再玩一次", _restart, Color("2f6f5a")],
 		["回到標題", _to_title],

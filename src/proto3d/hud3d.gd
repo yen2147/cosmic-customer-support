@@ -49,13 +49,19 @@ func _draw() -> void:
 		_vignette(Color(1.0, 0.1, 0.15, world.red_flash * 0.55))
 	if world.blue_flash > 0.0:
 		_vignette(Color(0.3, 0.8, 1.0, world.blue_flash * 0.45))
+	if world._focus_s > 0.05:
+		_vignette(Color(0.4, 0.9, 1.0, world._focus_s * 0.3))
+	if p.hp < 30.0 and world.phase == "play":
+		_vignette(Color(1.0, 0.0, 0.1, 0.12 + 0.12 * sin(Time.get_ticks_msec() * 0.009)))
 	if world.perfect_buff > 0.0:
 		_vignette(Color(1.0, 0.85, 0.3, 0.18 + 0.08 * sin(Time.get_ticks_msec() * 0.01)))
 	# bars
 	var bw := minf(260.0, S.x * 0.42)
 	_bar(Vector2(safe_l, safe_t), bw, 22, p.hp / 100.0, Color(0.95, 0.35, 0.5), "夢光 %d" % int(maxf(p.hp, 0.0)))
-	var dash_ready: float = clampf(1.0 - p.dash_cd / 0.8, 0.0, 1.0)
-	_bar(Vector2(safe_l, safe_t + 28), bw, 18, dash_ready, Color(0.8, 0.6, 1.0) if dash_ready >= 1.0 else Color(0.45, 0.4, 0.6), "閃避 可用" if dash_ready >= 1.0 else "閃避")
+	var gcol := Color(0.4, 0.9, 1.0) if p.gas > 25.0 else (Color(1.0, 0.5, 0.3) if int(Time.get_ticks_msec() / 200) % 2 == 0 else Color(0.6, 0.3, 0.2))
+	_bar(Vector2(safe_l, safe_t + 28), bw, 18, p.gas / 100.0, gcol, "星塵" if p.gas > 25.0 else "星塵不足！放開手可恢復")
+	var dash_ok: bool = p.dash_cd <= 0.0
+	_txt(Vector2(safe_l, safe_t + 66), "閃避 OK" if dash_ok else "閃避 冷卻中", 14, Color(0.85, 0.7, 1.0) if dash_ok else Color(0.5, 0.45, 0.6))
 	# wave / tower
 	var giants: int = world.alive_giants().size() + world._spawn_queue.size()
 	var tw := minf(220.0, S.x * 0.3)
@@ -72,7 +78,7 @@ func _draw() -> void:
 		var k := 1.0 + clampf(world.combo_t - 5.6, 0.0, 0.4)
 		_txt(Vector2(rx - 300, safe_t + 30), "%d 連斬" % world.combo, int(30 * k), UI.C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 300)
 	_txt(Vector2(rx - 300, safe_t + 56), "%d m/s" % int(spd), 16, Color(0.7, 0.95, 1.0) if spd < 30.0 else Color(1.0, 0.6, 0.4), HORIZONTAL_ALIGNMENT_RIGHT, 300)
-	_txt(Vector2(rx - 300, safe_t + 76), "淨化 %d" % world.kills, 15, UI.C_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 300)
+	_txt(Vector2(rx - 300, safe_t + 78), "分數 %d" % world.score, 17, UI.C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 300)
 	# crosshair
 	var cc := S * 0.5
 	var ok: bool = world.aim_ok
@@ -84,8 +90,22 @@ func _draw() -> void:
 	# lock marker
 	if world.lock_core != null and is_instance_valid(world.lock_giant):
 		var cp: Vector3 = world.lock_giant.core_pos(world.lock_core)
-		var d: float = p.global_position.distance_to(cp)
-		_marker(cp, "%.1fm" % d, Color(1.0, 0.85, 0.35), true)
+		var d: float = world.core_dist()
+		var zone: String = world.strike_zone
+		var mcol := Color(1.0, 0.85, 0.35)
+		var lab := "%.1fm" % d
+		match zone:
+			"perfect":
+				mcol = Color(0.4, 1.0, 0.5)
+				lab = "放開！"
+			"good":
+				mcol = Color(1.0, 0.95, 0.6)
+				lab = "再近一點…"
+			"front":
+				mcol = Color(1.0, 0.35, 0.35)
+				lab = "繞到背後！"
+		_marker(cp, lab, mcol, true)
+		_strike_ring(cp, d, zone)
 	# danger arrows for attacks aimed at you
 	for g in world.alive_giants():
 		if g.state == "windup":
@@ -103,16 +123,38 @@ func _draw() -> void:
 		_txt(Vector2(0, S.y * 0.3), world.big_text, 46 if S.x > 700 else 36, col, HORIZONTAL_ALIGNMENT_CENTER, S.x, 10)
 		if world.big_sub != "":
 			_txt(Vector2(0, S.y * 0.3 + 34), world.big_sub, 20, Color(1, 1, 1, a2), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	# toast / near miss / grab
+	if world.toast_t > 0.0 and world.toast != "":
+		var tc: Color = world.toast_col
+		tc.a = clampf(world.toast_t * 3.0, 0.0, 1.0)
+		_txt(Vector2(0, S.y * 0.5 + 96), world.toast, 22, tc, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	if world.near_t > 0.0:
+		_txt(Vector2(0, S.y * 0.5 - 70), "擦身而過！ +50", 22, Color(0.6, 1.0, 1.0, clampf(world.near_t * 2.0, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	if world.grab_giant != null:
+		var w := minf(320.0, S.x * 0.6)
+		var gx := (S.x - w) * 0.5
+		var gy := S.y * 0.58
+		var touch2: bool = screen != null and screen.touch_mode
+		_txt(Vector2(0, gy - 14), "連打「飛」掙脫！" if touch2 else "連打左鍵（或空白鍵）掙脫！", 30, Color(1.0, 0.7, 0.3), HORIZONTAL_ALIGNMENT_CENTER, S.x, 8)
+		draw_rect(Rect2(gx, gy, w, 22), Color(0.05, 0.03, 0.1, 0.85))
+		draw_rect(Rect2(gx + 2, gy + 2, (w - 4) * clampf(float(world.mash) / float(world.mash_need), 0.0, 1.0), 18), Color(0.5, 1.0, 0.6))
+		draw_rect(Rect2(gx, gy + 26, w * clampf(world.grab_t / 1.8, 0.0, 1.0), 6), Color(1.0, 0.35, 0.3))
+	if world.white_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, S), Color(1, 1, 1, world.white_flash * 0.45))
 	# contextual coach line
-	if world.kills < 2 and world.phase == "play":
+	if world.kills < 3 and world.phase == "play" and world.grab_giant == null:
 		var tip := ""
 		var touch: bool = screen != null and screen.touch_mode
 		if world.lock_giant == null:
 			tip = "巨夢正在靠近……"
 		elif not p.hooked:
 			tip = "按住「飛」衝向巨夢" if touch else "按住左鍵（或空白鍵）衝向巨夢"
+		elif world.strike_zone == "front":
+			tip = "正面會被擋下！繼續按住，繞到牠背後"
+		elif world.strike_zone == "perfect":
+			tip = "就是現在——放開！"
 		else:
-			tip = "繼續按住！飛過金色夢核會自動斬擊"
+			tip = "按住飛過去，夢核外圈變綠時「放開」＝斬擊"
 		_txt(Vector2(0, S.y * 0.5 + 40), tip, 18, Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	if screen != null:
 		if screen.touch_mode:
@@ -120,7 +162,22 @@ func _draw() -> void:
 		elif show_help:
 			_draw_help()
 		if not screen.touch_mode and not screen.captured and world.phase == "play" and world.running:
-			_txt(Vector2(0, S.y - Platform.safe["bottom"] - 90.0), "點一下畫面可用滑鼠轉視角", 16, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+			_txt(Vector2(0, S.y - Platform.safe["bottom"] - (200.0 if show_help else 90.0)), "點一下畫面可用滑鼠轉視角", 16, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+
+## Shrinking ring around the weak point: matches the fixed target ring when it is time to let go.
+func _strike_ring(wp: Vector3, d: float, zone: String) -> void:
+	var cam: Camera3D = world.camera
+	if cam.is_position_behind(wp) or d > 40.0:
+		return
+	var sp := cam.unproject_position(wp)
+	var vp := cam.get_viewport().get_visible_rect().size
+	if vp.x > 0:
+		sp *= size / vp
+	var target_r: float = world.PERFECT_R * 5.0
+	var r := clampf(d * 5.0, 8.0, 200.0)
+	var col := Color(0.4, 1.0, 0.5) if zone == "perfect" else (Color(1.0, 0.35, 0.35) if zone == "front" else Color(1.0, 0.85, 0.35))
+	draw_arc(sp, target_r, 0, TAU, 40, Color(0.4, 1.0, 0.5, 0.7), 3.0)
+	draw_arc(sp, r, 0, TAU, 48, Color(col.r, col.g, col.b, 0.9), 2.5 if zone == "perfect" else 2.0)
 
 func _vignette(col: Color) -> void:
 	var S := size
@@ -176,13 +233,15 @@ func _marker(wp: Vector3, label: String, col: Color, diamond: bool) -> void:
 func _draw_help() -> void:
 	var S := size
 	var lines := [
-		"按住左鍵（或空白鍵）：衝向巨夢，自動斬擊",
+		"按住左鍵（或空白鍵）：飛向巨夢　放開：斬擊",
+		"從背後接近，綠圈時放開＝完美斬擊（一刀淨化）",
 		"右鍵（或 Shift）：閃避　紅圈快打到時按＝完美閃避",
-		"滑鼠可轉視角換目標（不轉也可以）· Esc 暫停",
+		"被抓住時連打左鍵掙脫 · 擦過建築加分、撞牆受傷",
+		"滑鼠可轉視角換目標 · Esc 暫停",
 	]
 	var x: float = Platform.safe["left"] + 12.0
 	var y: float = S.y - Platform.safe["bottom"] - 14.0 - lines.size() * 20.0
-	draw_rect(Rect2(x - 6, y - 18, 440, lines.size() * 20.0 + 10), Color(0.04, 0.03, 0.1, 0.55))
+	draw_rect(Rect2(x - 6, y - 18, 470, lines.size() * 20.0 + 10), Color(0.04, 0.03, 0.1, 0.55))
 	for i in lines.size():
 		_txt(Vector2(x, y + i * 20.0), lines[i], 15, Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 4)
 

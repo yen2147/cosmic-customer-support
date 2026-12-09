@@ -15,9 +15,9 @@ const REEL_PASSIVE := 5.0
 const REEL_GAS := 24.0
 const PULL_GAS := 30.0
 const DASH_V := 23.0
-const DASH_COST := 16.0
-const GAS_COST := 22.0
-const GAS_REGEN := 7.0
+const DASH_COST := 10.0
+const GAS_COST := 11.0
+const GAS_REGEN := 6.0
 const HOOK_RANGE := 90.0
 
 var hp := 100.0
@@ -35,6 +35,9 @@ var slash_side := 1.0
 var boosting := false
 var face_yaw := 0.0
 var homing := false
+var home_cap := 60.0
+var grabbed := false
+var last_impact := 0.0
 var home_pos := Vector3.ZERO
 
 var model: Node3D
@@ -211,6 +214,12 @@ func dash(dir: Vector3) -> void:
 
 ## inp: {move: Vector2, gas: bool}; cam_basis: camera orientation (for camera-relative steering).
 func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
+	last_impact = 0.0
+	if grabbed:
+		velocity = Vector3.ZERO
+		dash_cd -= dt
+		_update_visuals(dt, cam_basis)
+		return
 	dash_cd -= dt
 	invuln -= dt
 	since_dash += dt
@@ -246,7 +255,7 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 		if homing and want_gas:
 			# dive at the weak point: bend velocity toward it, never slower than 30 m/s
 			var to_c := home_pos - global_position - Vector3(0, 0.9, 0)
-			var spd0 := maxf(velocity.length(), 30.0)
+			var spd0 := clampf(velocity.length(), 30.0, home_cap)
 			velocity = velocity.lerp(to_c.normalized() * spd0, 1.0 - exp(-4.0 * dt))
 		var steer := wish - dir * wish.dot(dir)
 		velocity += steer * SWING_STEER * dt
@@ -274,12 +283,18 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			gas -= GAS_COST * dt
 			var thrust := -cam_basis.z
 			velocity += (thrust * 0.75 + Vector3.UP * 0.35).normalized() * GAS_THRUST * dt
-	gas = minf(100.0, gas + GAS_REGEN * dt)
+	if not boosting:
+		gas = minf(100.0, gas + GAS_REGEN * dt)
 	gas = maxf(gas, 0.0)
 	velocity *= 1.0 - 0.04 * dt
 	if velocity.length() > MAX_SPEED:
 		velocity = velocity.normalized() * MAX_SPEED
+	var pre := velocity
 	move_and_slide()
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		if absf(n.y) < 0.6:
+			last_impact = maxf(last_impact, -pre.dot(n))
 	_update_visuals(dt, cam_basis)
 
 func _update_visuals(dt: float, cam_basis: Basis) -> void:

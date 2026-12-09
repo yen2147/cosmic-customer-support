@@ -43,5 +43,15 @@ func _process(delta: float) -> bool:
 		return true
 	return false
 
+var _cool := 0
 func _bot() -> void:
-	w.inp["hook"] = not w.alive_giants().is_empty()
+	if w.grab_giant != null:
+		w.inp["hook"] = Engine.get_process_frames() % 2 == 0
+		return
+	var hold: bool = not w.alive_giants().is_empty()
+	if w.strike_zone == "perfect" and randf() < 0.6:
+		_cool = 8
+	if _cool > 0:
+		_cool -= 1
+		hold = false
+	w.inp["hook"] = hold
