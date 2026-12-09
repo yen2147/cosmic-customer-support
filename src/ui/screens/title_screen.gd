@@ -92,7 +92,7 @@ func build() -> void:
 				Game.resume_run()
 			else:
 				Overlays.toast(overlay_parent(), "Save could not be loaded" if Loc.lang == "en" else "存檔無法讀取", UI.C_WARN), 22 if Platform.landscape else 26, Color("2f6f5a")))
-	var b3 := UI.button("⚔ 3D 試玩版 BETA" if not en else "⚔ 3D PROTOTYPE (BETA)", func():
+	var b3 := UI.button("★ 3D 試玩版 BETA" if not en else "★ 3D PROTOTYPE (BETA)", func():
 		Audio.sfx("click")
 		Game.main.show_screen("proto3d", {}), 22 if Platform.landscape else 26, Color("8a5a1f"))
 	btns.add_child(b3)
