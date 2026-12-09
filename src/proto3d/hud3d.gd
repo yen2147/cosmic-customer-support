@@ -49,8 +49,17 @@ func _draw() -> void:
 		_vignette(Color(1.0, 0.1, 0.15, world.red_flash * 0.55))
 	if world.blue_flash > 0.0:
 		_vignette(Color(0.3, 0.8, 1.0, world.blue_flash * 0.45))
-	if world._focus_s > 0.05:
-		_vignette(Color(0.4, 0.9, 1.0, world._focus_s * 0.3))
+	if world._focus_s > 0.02:
+		var fk: float = world._focus_s
+		draw_rect(Rect2(Vector2.ZERO, S), Color(0.02, 0.06, 0.2, 0.32 * fk))
+		_vignette(Color(0.0, 0.02, 0.1, 0.85 * fk))
+		_vignette(Color(0.4, 0.9, 1.0, 0.25 * fk))
+		var c2 := S * 0.5
+		for i in 40:
+			var ang := TAU * i / 40.0
+			var dv2 := Vector2(cos(ang), sin(ang))
+			draw_line(c2 + dv2 * S.length() * 0.3, c2 + dv2 * S.length() * 0.6, Color(0.7, 0.95, 1.0, 0.25 * fk), 1.5)
+		_txt(Vector2(0, S.y * 0.2), "— 子 彈 時 間 —", 26, Color(0.7, 0.95, 1.0, fk), HORIZONTAL_ALIGNMENT_CENTER, S.x, 6)
 	if p.hp < 30.0 and world.phase == "play":
 		_vignette(Color(1.0, 0.0, 0.1, 0.12 + 0.12 * sin(Time.get_ticks_msec() * 0.009)))
 	if world.perfect_buff > 0.0:
@@ -82,11 +91,26 @@ func _draw() -> void:
 	# crosshair
 	var cc := S * 0.5
 	var ok: bool = world.aim_ok
-	var ccol := Color(0.5, 1.0, 1.0) if ok else Color(1, 1, 1, 0.45)
-	draw_arc(cc, 9.0, 0, TAU, 20, ccol, 2.0)
+	var ccol := Color(0.5, 1.0, 1.0) if ok else Color(1, 0.4, 0.4, 0.7)
+	if world.aim_core:
+		ccol = Color(1.0, 0.85, 0.3)
+	draw_arc(cc, 12.0 if world.aim_core else 9.0, 0, TAU, 20, ccol, 2.5)
 	draw_circle(cc, 2.0, ccol)
-	if ok and world.lock_giant == null:
-		_txt(cc + Vector2(14, 22), "%.0fm" % world.aim_dist, 14, ccol)
+	for k in 4:
+		var dv := Vector2.from_angle(PI / 2.0 * k)
+		draw_line(cc + dv * 14.0, cc + dv * 20.0, ccol, 2.0)
+	if ok:
+		_txt(cc + Vector2(16, 24), ("夢核 %.0fm" if world.aim_core else "%.0fm") % world.aim_dist, 14, ccol)
+	elif not p.hooked:
+		_txt(cc + Vector2(16, 24), "勾不到", 14, ccol)
+	# ankles of nearby giants
+	for g in world.alive_giants():
+		if g.state == "kneel" or g.ankle_cd > 0.0:
+			continue
+		for side: int in [-1, 1]:
+			var ap: Vector3 = g.ankle_pos(side)
+			if p.global_position.distance_to(ap) < 45.0:
+				_dot(ap, "腳踝", Color(0.5, 0.9, 1.0))
 	# lock marker
 	if world.lock_core != null and is_instance_valid(world.lock_giant):
 		var cp: Vector3 = world.lock_giant.core_pos(world.lock_core)
@@ -104,6 +128,11 @@ func _draw() -> void:
 			"front":
 				mcol = Color(1.0, 0.35, 0.35)
 				lab = "繞到背後！"
+			"guard":
+				mcol = Color(1.0, 0.35, 0.35)
+				lab = "護住了！"
+		if world.lock_giant.state == "kneel":
+			lab = "跪下了！" if zone == "" else lab
 		_marker(cp, lab, mcol, true)
 		_strike_ring(cp, d, zone)
 	# danger arrows for attacks aimed at you
@@ -148,13 +177,15 @@ func _draw() -> void:
 		if world.lock_giant == null:
 			tip = "巨夢正在靠近……"
 		elif not p.hooked:
-			tip = "按住「飛」衝向巨夢" if touch else "按住左鍵（或空白鍵）衝向巨夢"
+			tip = "拖曳右半邊畫面瞄準建築，按住「飛」射出月光絲" if touch else "滑鼠瞄準建築或巨夢，按住左鍵射出月光絲"
+		elif world.lock_giant.state == "kneel":
+			tip = "牠跪下了！瞄準金色夢核，按住飛過去"
 		elif world.strike_zone == "front":
-			tip = "正面會被擋下！繼續按住，繞到牠背後"
+			tip = "正面會被擋下！勾旁邊的建築盪到背後，或砍腳踝"
 		elif world.strike_zone == "perfect":
 			tip = "就是現在——放開！"
 		else:
-			tip = "按住飛過去，夢核外圈變綠時「放開」＝斬擊"
+			tip = "準心對準金色夢核（變金色）按住，外圈變綠時「放開」"
 		_txt(Vector2(0, S.y * 0.5 + 40), tip, 18, Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	if screen != null:
 		if screen.touch_mode:
@@ -192,6 +223,17 @@ func _vignette(col: Color) -> void:
 		draw_polygon(PackedVector2Array([r[0], r[1], r[2], r[3]]), PackedColorArray([col, col, clear, clear] if top else [clear, clear, col, col]))
 	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(th, 0), Vector2(th, S.y), Vector2(0, S.y)]), PackedColorArray([col, clear, clear, col]))
 	draw_polygon(PackedVector2Array([Vector2(S.x - th, 0), Vector2(S.x, 0), Vector2(S.x, S.y), Vector2(S.x - th, S.y)]), PackedColorArray([clear, col, col, clear]))
+
+func _dot(wp: Vector3, label: String, col: Color) -> void:
+	var cam: Camera3D = world.camera
+	if cam.is_position_behind(wp):
+		return
+	var sp := cam.unproject_position(wp)
+	var vp := cam.get_viewport().get_visible_rect().size
+	if vp.x > 0:
+		sp *= size / vp
+	draw_arc(sp, 9.0, 0, TAU, 16, col, 2.0)
+	_txt(sp + Vector2(-30, 24), label, 13, col, HORIZONTAL_ALIGNMENT_CENTER, 60)
 
 func _marker(wp: Vector3, label: String, col: Color, diamond: bool) -> void:
 	var S := size
@@ -233,11 +275,11 @@ func _marker(wp: Vector3, label: String, col: Color, diamond: bool) -> void:
 func _draw_help() -> void:
 	var S := size
 	var lines := [
-		"按住左鍵（或空白鍵）：飛向巨夢　放開：斬擊",
-		"從背後接近，綠圈時放開＝完美斬擊（一刀淨化）",
+		"滑鼠瞄準，按住左鍵（或空白鍵）：射絲飛過去　放開：斬擊",
+		"繞到背後，綠圈時放開＝完美斬擊 · 砍腳踝讓巨夢跪下",
 		"右鍵（或 Shift）：閃避　紅圈快打到時按＝完美閃避",
 		"被抓住時連打左鍵掙脫 · 擦過建築加分、撞牆受傷",
-		"滑鼠可轉視角換目標 · Esc 暫停",
+		"巨夢舉手護頸時別斬 · Esc 暫停",
 	]
 	var x: float = Platform.safe["left"] + 12.0
 	var y: float = S.y - Platform.safe["bottom"] - 14.0 - lines.size() * 20.0

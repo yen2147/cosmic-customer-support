@@ -26,6 +26,7 @@ var hooked := false
 var anchor := Vector3.ZERO
 var anchor_giant = null          # giant node when the thread is in a giant
 var anchor_local := Vector3.ZERO
+var anchor_node: Node3D = null
 var rope_len := 0.0
 var dash_cd := 0.0
 var invuln := 0.0
@@ -187,7 +188,8 @@ func _build_model() -> void:
 func hand() -> Vector3:
 	return global_position + Vector3(0, 1.1, 0)
 
-func attach(point: Vector3, giant = null) -> void:
+func attach(point: Vector3, giant = null, node: Node3D = null) -> void:
+	anchor_node = node
 	hooked = true
 	anchor = point
 	anchor_giant = giant
@@ -197,6 +199,7 @@ func attach(point: Vector3, giant = null) -> void:
 
 func release() -> void:
 	hooked = false
+	anchor_node = null
 	anchor_giant = null
 	rope.visible = false
 
@@ -229,6 +232,8 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			release()
 		else:
 			anchor = (anchor_giant as Node3D).to_global(anchor_local)
+			if anchor_node != null and is_instance_valid(anchor_node) and anchor_node.visible:
+				anchor = anchor_node.global_position
 	var mv: Vector2 = inp.get("move", Vector2.ZERO)
 	var fwd := -cam_basis.z
 	fwd.y = 0.0
@@ -252,6 +257,10 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			rope_len = maxf(2.0, rope_len - REEL_GAS * dt)
 		else:
 			rope_len = maxf(2.0, rope_len - REEL_PASSIVE * dt)
+		if anchor_node != null and want_gas and gas > 0.0:
+			# reeling onto a weak point you hooked: the thread drags you straight in
+			var spd1 := clampf(velocity.length(), 28.0, 45.0)
+			velocity = velocity.lerp(dir * spd1, 1.0 - exp(-5.0 * dt))
 		if homing and want_gas:
 			# dive at the weak point: bend velocity toward it, never slower than 30 m/s
 			var to_c := home_pos - global_position - Vector3(0, 0.9, 0)

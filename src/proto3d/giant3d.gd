@@ -5,11 +5,11 @@ extends Node3D
 const Kit = preload("res://src/proto3d/kit3d.gd")
 
 const KINDS := {
-	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 20, "tower": 4, "turn": 1.5,
+	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 20, "tower": 4, "turn": 1.0,
 		"body": Color(0.20, 0.16, 0.30), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
-	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 15, "tower": 3, "turn": 2.6,
+	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 15, "tower": 3, "turn": 1.45,
 		"body": Color(0.24, 0.15, 0.10), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
-	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 30, "tower": 9, "turn": 1.1,
+	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 30, "tower": 9, "turn": 0.7,
 		"body": Color(0.08, 0.07, 0.18), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
 }
 
@@ -26,6 +26,10 @@ var attack_kind := "swipe"   # swipe | stomp | grab
 var windup_k := 1.0
 var cur_windup := 1.0
 var fell_done := false
+var guard_cd := 3.0
+var ankle_cd := 0.0
+var can_guard := false
+var leg_len := 1.0
 var target_point := Vector3.ZERO
 var danger_r := 5.0
 var cores: Array = []        # [{node, hp, max, alive, order}]
@@ -83,7 +87,7 @@ func _build() -> void:
 	mat = Kit.shader_mat(Kit.GIANT_SHADER, "giant")
 	mat.set_shader_parameter("body", info["body"])
 	mat.set_shader_parameter("rim", info["rim"])
-	var leg_len := H * 0.44
+	leg_len = H * 0.44
 	var torso_h := H * 0.34
 	var hr := H * 0.085
 	hips = Node3D.new()
@@ -277,11 +281,17 @@ func tick(dt: float) -> void:
 	var to_tower := Vector3(-global_position.x, 0, -global_position.z)
 	var stop_r := 22.0 + H * 0.35
 	attack_cd -= dt
+	guard_cd -= dt
+	ankle_cd -= dt
 	match state:
 		"walk", "tower":
 			var hd := Vector2(p.x - global_position.x, p.z - global_position.z).length()
 			var engaged: bool = world.player_alive() and hd < H * 0.9 + 14.0 and p.y < H * 1.5
-			if engaged and attack_cd <= 0.0 and hd < H * 0.8 + 8.0:
+			if engaged and can_guard and guard_cd <= 0.0 and _threat_behind(p):
+				state = "guard"
+				st_t = 1.1
+				guard_cd = randf_range(5.0, 8.0)
+			elif engaged and attack_cd <= 0.0 and hd < H * 0.8 + 8.0:
 				_start_attack(p)
 			elif engaged:
 				# fighting stance: stop and turn to keep the weak point away from you
@@ -326,11 +336,27 @@ func tick(dt: float) -> void:
 				st_t = 0.7
 		"hold":
 			pass
-		"recover", "stun":
+		"guard":
+			st_t -= dt
+			var tp2 := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+			if tp2.length() > 0.5:
+				_face(tp2.normalized(), dt, float(info["turn"]) * 0.6)
+			if st_t <= 0.0:
+				state = "walk"
+		"recover", "stun", "kneel":
 			st_t -= dt
 			if st_t <= 0.0:
 				state = "walk"
 	_animate(dt)
+
+## Someone is diving at the back of the neck: cover it (later waves).
+func _threat_behind(p: Vector3) -> bool:
+	for c in active_cores():
+		var cp := core_pos(c)
+		var d := p.distance_to(cp)
+		if d < 22.0 and d > 7.0 and is_behind(p) and world.speed() > 14.0:
+			return randf() < 0.04
+	return false
 
 func _start_attack(p: Vector3) -> void:
 	state = "windup"
@@ -386,16 +412,37 @@ func _start_attack(p: Vector3) -> void:
 	danger.visible = true
 	danger_mat.set_shader_parameter("fill", 0.0)
 
-func _face(dir: Vector3, dt: float, rate: float = 3.0) -> void:
+## Turns at a capped angular speed (rad/s), so a fast enough flier can get around behind.
+func _face(dir: Vector3, dt: float, rate: float = 1.5) -> void:
 	var want := atan2(-dir.x, -dir.z)
-	rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-rate * dt))
+	rotation.y = rotate_toward(rotation.y, want, rate * dt)
 
 ## True when p is on the giant's back side (where the weak points are).
 func is_behind(p: Vector3) -> bool:
+	if state == "kneel":
+		return true
 	var to_p := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
 	if to_p.length() < 0.5:
 		return true
 	return global_basis.z.dot(to_p.normalized()) > -0.2
+
+func ankle_pos(side: int) -> Vector3:
+	var leg: Node3D = leg_l if side < 0 else leg_r
+	return leg.to_global(Vector3(0, -leg_len + H * 0.05, 0))
+
+## Slashing an ankle drops the giant to its knees: it can't turn or attack, and its nape is open.
+func cut_ankle() -> bool:
+	if state == "dead" or ankle_cd > 0.0 or state == "hold":
+		return false
+	_cancel_attack()
+	state = "kneel"
+	st_t = 3.4
+	ankle_cd = 7.0
+	flash = 1.0
+	return true
+
+func guarding() -> bool:
+	return state == "guard"
 
 func back_dir() -> Vector3:
 	var b := global_basis.z
@@ -411,7 +458,8 @@ func _animate(dt: float) -> void:
 	var sw := sin(walk_ph) if walking else 0.0
 	leg_l.rotation.x = lerpf(leg_l.rotation.x, sw * 0.5, 1.0 - exp(-8.0 * dt))
 	leg_r.rotation.x = lerpf(leg_r.rotation.x, -sw * 0.5, 1.0 - exp(-8.0 * dt))
-	hips.position.y = H * 0.44 + absf(cos(walk_ph)) * H * 0.015 * (1.0 if walking else 0.0)
+	if state != "kneel":
+		hips.position.y = H * 0.44 + absf(cos(walk_ph)) * H * 0.015 * (1.0 if walking else 0.0)
 	torso.rotation.z = sin(walk_ph) * 0.04
 	var t := Time.get_ticks_msec() * 0.001
 	var idle_l := Vector3(-sw * 0.35, 0, -0.08 + sin(t * 1.3) * 0.03)
@@ -449,11 +497,21 @@ func _animate(dt: float) -> void:
 				tl = Vector3(-1.5, 0, -0.3)
 			else:
 				tr = Vector3(-1.5, 0, 0.3)
+		"guard":
+			tl = Vector3(-3.0, 0, 0.9)
+			tr = Vector3(-3.0, 0, -0.9)
+		"kneel":
+			hips.position.y = lerpf(hips.position.y, H * 0.44 - H * 0.2, 1.0 - exp(-10.0 * dt))
+			torso.rotation.x = lerpf(torso.rotation.x, -0.55, 1.0 - exp(-6.0 * dt))
+			tl = Vector3(-0.6, 0, -0.3)
+			tr = Vector3(-0.6, 0, 0.3)
+			leg_l.rotation.x = lerpf(leg_l.rotation.x, -1.2, 1.0 - exp(-10.0 * dt))
+			leg_r.rotation.x = lerpf(leg_r.rotation.x, -1.2, 1.0 - exp(-10.0 * dt))
 		"stun":
 			tl = Vector3(0.4, 0, -0.7)
 			tr = Vector3(0.4, 0, 0.7)
 			torso.rotation.x = lerpf(torso.rotation.x, 0.35, 1.0 - exp(-6.0 * dt))
-	if state != "stun":
+	if state != "stun" and state != "kneel":
 		torso.rotation.x = lerpf(torso.rotation.x, 0.0, 1.0 - exp(-4.0 * dt))
 	var k := 1.0 - exp(-(18.0 if state == "strike" else 7.0) * dt)
 	arm_l.rotation = arm_l.rotation.lerp(tl, k)

@@ -112,6 +112,7 @@ func _process(dt: float) -> void:
 	world.inp["move"] = mv.limit_length(1.0)
 	world.inp["gas"] = gas
 	world.inp["hook"] = hook
+	world.magnet_deg = 7.0 if touch_mode else 4.5
 	if world.phase in ["won", "lost"]:
 		_end_t += dt
 		if _end_t > 2.2 and not _end_shown:

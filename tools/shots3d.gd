@@ -31,8 +31,11 @@ func _process(delta: float) -> bool:
 	t += delta / maxf(Engine.time_scale, 0.04)
 	if t > 0.8:
 		_bot()
+	if w._focus_s > 0.95 and not _fshot:
+		_fshot = true
+		root.get_texture().get_image().save_png(out.path_join("s3d_focus.png"))
 	if t >= next_shot:
-		next_shot += 2.3
+		next_shot += 3.5
 		var img := root.get_texture().get_image()
 		img.save_png(out.path_join("s3d_%02d.png" % n))
 		print("shot ", n, " phase=", w.phase, " kills=", w.kills)
@@ -44,12 +47,22 @@ func _process(delta: float) -> bool:
 	return false
 
 var _cool := 0
+var _fshot := false
 func _bot() -> void:
 	if w.grab_giant != null:
 		w.inp["hook"] = Engine.get_process_frames() % 2 == 0
 		return
 	var hold: bool = not w.alive_giants().is_empty()
-	if w.strike_zone == "perfect" and randf() < 0.6:
+	var g = w.lock_giant
+	if g != null and w.lock_core != null:
+		var core: Vector3 = g.core_pos(w.lock_core)
+		if g.is_behind(w.player.global_position):
+			w.aim_at(core)
+		else:
+			w.aim_at(g.ankle_pos(1) + Vector3(0, 0.5, 0))
+			if w.player.global_position.distance_to(g.ankle_pos(1)) < 4.5:
+				_cool = 6
+	if w.strike_zone == "perfect" and randf() < 0.05:
 		_cool = 8
 	if _cool > 0:
 		_cool -= 1
