@@ -35,38 +35,22 @@ func _process(_delta: float) -> bool:
 	return false
 
 func _bot() -> void:
+	# One-button player: holds "fly"; skilled bots also steer the camera and dodge.
 	var p = w.player
 	w.inp["move"] = Vector2.ZERO
-	if w.lock_giant == null:
-		if not w.alive_giants().is_empty():
-			w.inp["lock"] = true
-		w.inp["hook"] = false
-		w.inp["gas"] = false
-		return
-	var core: Vector3 = w.lock_giant.core_pos(w.lock_core) if w.lock_core != null else w.lock_giant.chest()
-	w.aim_at(core)
-	var d: float = p.global_position.distance_to(core)
-	# re-press the hook when we are not attached
-	if not p.hooked:
-		_rehook += 1
-		_hook_hold = _rehook % 6 >= 3
-		if _hook_hold and _rehook % 6 == 3:
-			hooks += 1
-	else:
-		_hook_hold = d > 3.0
-	w.inp["hook"] = _hook_hold
-	w.inp["gas"] = p.hooked and d > 4.0 and p.gas > 10.0
-	if not p.hooked and d > 80.0:
-		w.inp["move"] = Vector2(0, 1)
-		w.inp["gas"] = p.gas > 30.0 and p.is_on_floor()
-	if d < 6.0:
-		w.inp["slash"] = true
-		strikes_seen += 1
-	# dodge incoming attacks
+	w.inp["hook"] = not w.alive_giants().is_empty()
+	if w.lock_giant != null and skill > 0.0:
+		var core: Vector3 = w.lock_giant.core_pos(w.lock_core) if w.lock_core != null else w.lock_giant.chest()
+		w.aim_at(core)
+	if p.hooked:
+		hooks += 1
+	if OS.get_environment("P3_TRACE") != "" and frames % 90 == 0 and w.lock_giant != null:
+		var cp: Vector3 = w.lock_giant.core_pos(w.lock_core) if w.lock_core != null else Vector3.ZERO
+		print("t=%.1f pos=%s v=%.1f hooked=%s ag=%s d=%.1f anchor=%s state=%s" % [w.play_time, p.global_position.snapped(Vector3.ONE), p.velocity.length(), p.hooked, p.anchor_giant != null, p.global_position.distance_to(cp), p.anchor.snapped(Vector3.ONE), w.lock_giant.state])
 	for g in w.alive_giants():
-		if g.state == "windup" and g.st_t < 0.35 and g.st_t > 0.05 and randf() < skill * 0.25:
+		if g.state == "windup" and g.st_t < 0.5 and g.st_t > 0.05 and randf() < skill * 0.25:
 			var pp: Vector3 = p.hand()
-			if pp.distance_to(g.target_point) < g.danger_r * 1.3:
+			if pp.distance_to(g.target_point) < g.danger_r * 1.4:
 				w.inp["dash"] = true
 
 func _report() -> void:

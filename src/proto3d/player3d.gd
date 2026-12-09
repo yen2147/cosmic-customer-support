@@ -34,6 +34,8 @@ var slash_t := 0.0
 var slash_side := 1.0
 var boosting := false
 var face_yaw := 0.0
+var homing := false
+var home_pos := Vector3.ZERO
 
 var model: Node3D
 var cloak: MeshInstance3D
@@ -200,8 +202,8 @@ func can_dash() -> bool:
 
 func dash(dir: Vector3) -> void:
 	gas -= DASH_COST
-	dash_cd = 0.45
-	invuln = maxf(invuln, 0.35)
+	dash_cd = 0.8
+	invuln = maxf(invuln, 0.5)
 	since_dash = 0.0
 	velocity += dir.normalized() * DASH_V
 	if hooked and anchor_giant == null:
@@ -241,6 +243,11 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			rope_len = maxf(2.0, rope_len - REEL_GAS * dt)
 		else:
 			rope_len = maxf(2.0, rope_len - REEL_PASSIVE * dt)
+		if homing and want_gas:
+			# dive at the weak point: bend velocity toward it, never slower than 30 m/s
+			var to_c := home_pos - global_position - Vector3(0, 0.9, 0)
+			var spd0 := maxf(velocity.length(), 30.0)
+			velocity = velocity.lerp(to_c.normalized() * spd0, 1.0 - exp(-4.0 * dt))
 		var steer := wish - dir * wish.dot(dir)
 		velocity += steer * SWING_STEER * dt
 		if dist > rope_len:
@@ -248,7 +255,7 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			if radial < 0.0:
 				velocity -= dir * radial
 			velocity += dir * (dist - rope_len) * 30.0 * dt
-		if dist < 2.5 and anchor_giant == null:
+		if dist < 4.5 and anchor_giant == null:
 			release()
 	elif on_floor:
 		var hv := Vector3(velocity.x, 0, velocity.z)

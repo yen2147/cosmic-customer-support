@@ -54,7 +54,8 @@ func _draw() -> void:
 	# bars
 	var bw := minf(260.0, S.x * 0.42)
 	_bar(Vector2(safe_l, safe_t), bw, 22, p.hp / 100.0, Color(0.95, 0.35, 0.5), "夢光 %d" % int(maxf(p.hp, 0.0)))
-	_bar(Vector2(safe_l, safe_t + 28), bw, 18, p.gas / 100.0, Color(0.4, 0.9, 1.0) if p.gas > 20.0 else Color(1.0, 0.5, 0.3), "星塵")
+	var dash_ready: float = clampf(1.0 - p.dash_cd / 0.8, 0.0, 1.0)
+	_bar(Vector2(safe_l, safe_t + 28), bw, 18, dash_ready, Color(0.8, 0.6, 1.0) if dash_ready >= 1.0 else Color(0.45, 0.4, 0.6), "閃避 可用" if dash_ready >= 1.0 else "閃避")
 	# wave / tower
 	var giants: int = world.alive_giants().size() + world._spawn_queue.size()
 	var tw := minf(220.0, S.x * 0.3)
@@ -92,8 +93,8 @@ func _draw() -> void:
 			var inside: bool = p.hand().distance_to(tp) < g.danger_r * 1.5 or g.attack_kind == "stomp"
 			if inside:
 				_marker(tp, "!", Color(1.0, 0.25, 0.25), false)
-				if g.st_t < 0.45:
-					_txt(Vector2(0, S.y * 0.5 + 64), "衝刺閃避！", 26, Color(1.0, 0.4, 0.4), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+				if g.st_t < 0.65:
+					_txt(Vector2(0, S.y * 0.5 + 64), ("按「閃避」！" if screen != null and screen.touch_mode else "按右鍵閃避！"), 26, Color(1.0, 0.4, 0.4), HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	# banner
 	if world.big_t > 0.0 and world.big_text != "":
 		var a2 := clampf(world.big_t * 2.5, 0.0, 1.0)
@@ -107,13 +108,11 @@ func _draw() -> void:
 		var tip := ""
 		var touch: bool = screen != null and screen.touch_mode
 		if world.lock_giant == null:
-			tip = "點「鎖」鎖定巨夢的夢核" if touch else "按 F（或滑鼠中鍵）鎖定巨夢的夢核"
+			tip = "巨夢正在靠近……"
 		elif not p.hooked:
-			tip = "按住「鉤」射出月光絲" if touch else "按住右鍵（或 E）射出月光絲"
-		elif p.global_position.distance_to(world.lock_giant.core_pos(world.lock_core) if world.lock_core != null else world.lock_giant.chest()) > 9.0:
-			tip = "按住「噴」加速衝向夢核" if touch else "按住空白鍵噴射，加速衝向夢核"
+			tip = "按住「飛」衝向巨夢" if touch else "按住左鍵（或空白鍵）衝向巨夢"
 		else:
-			tip = "點「斬」！速度越快傷害越高" if touch else "左鍵斬擊！速度越快傷害越高"
+			tip = "繼續按住！飛過金色夢核會自動斬擊"
 		_txt(Vector2(0, S.y * 0.5 + 40), tip, 18, Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	if screen != null:
 		if screen.touch_mode:
@@ -121,7 +120,7 @@ func _draw() -> void:
 		elif show_help:
 			_draw_help()
 		if not screen.touch_mode and not screen.captured and world.phase == "play" and world.running:
-			_txt(Vector2(0, S.y * 0.5 - 40), "點一下畫面開始操控視角", 22, Color(1, 1, 1, 0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.006)), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+			_txt(Vector2(0, S.y - Platform.safe["bottom"] - 90.0), "點一下畫面可用滑鼠轉視角", 16, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, S.x)
 
 func _vignette(col: Color) -> void:
 	var S := size
@@ -177,16 +176,13 @@ func _marker(wp: Vector3, label: String, col: Color, diamond: bool) -> void:
 func _draw_help() -> void:
 	var S := size
 	var lines := [
-		"WASD 移動 · 滑鼠 轉視角",
-		"右鍵 / E 按住：月光絲擺盪",
-		"空白鍵：噴射加速（地面＝跳）",
-		"Shift：衝刺　紅圈快打到時衝刺＝完美閃避",
-		"F / 中鍵：鎖定夢核　左鍵：斬擊",
-		"速度越快傷害越高 · H 隱藏說明 · Esc 暫停",
+		"按住左鍵（或空白鍵）：衝向巨夢，自動斬擊",
+		"右鍵（或 Shift）：閃避　紅圈快打到時按＝完美閃避",
+		"滑鼠可轉視角換目標（不轉也可以）· Esc 暫停",
 	]
 	var x: float = Platform.safe["left"] + 12.0
 	var y: float = S.y - Platform.safe["bottom"] - 14.0 - lines.size() * 20.0
-	draw_rect(Rect2(x - 6, y - 18, 380, lines.size() * 20.0 + 10), Color(0.04, 0.03, 0.1, 0.55))
+	draw_rect(Rect2(x - 6, y - 18, 440, lines.size() * 20.0 + 10), Color(0.04, 0.03, 0.1, 0.55))
 	for i in lines.size():
 		_txt(Vector2(x, y + i * 20.0), lines[i], 15, Color(1, 1, 1, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 4)
 

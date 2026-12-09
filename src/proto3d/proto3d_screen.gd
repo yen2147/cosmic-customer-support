@@ -84,8 +84,7 @@ func _process(dt: float) -> void:
 	var hook := false
 	if touch_mode:
 		mv = Vector2(joy_vec.x, -joy_vec.y)
-		gas = btn_down.get("gas", false)
-		hook = btn_down.get("hook", false)
+		hook = btn_down.get("fly", false)
 	if overlay == null:
 		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 			mv.y += 1.0
@@ -95,8 +94,9 @@ func _process(dt: float) -> void:
 			mv.x -= 1.0
 		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 			mv.x += 1.0
-		gas = gas or Input.is_physical_key_pressed(KEY_SPACE)
-		hook = hook or Input.is_physical_key_pressed(KEY_E) or (captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+		hook = hook or Input.is_physical_key_pressed(KEY_SPACE) or Input.is_physical_key_pressed(KEY_E)
+		if not touch_mode and world.phase == "play":
+			hook = hook or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	world.inp["move"] = mv.limit_length(1.0)
 	world.inp["gas"] = gas
 	world.inp["hook"] = hook
@@ -146,18 +146,20 @@ func _input(event: InputEvent) -> void:
 		touch_mode = false
 		if event.pressed:
 			if not captured:
+				if event.button_index == MOUSE_BUTTON_RIGHT:
+					world.inp["dash"] = true
 				_press_pos = event.position
 				_drag_look = true
 				return
 			match event.button_index:
-				MOUSE_BUTTON_LEFT:
-					world.inp["slash"] = true
+				MOUSE_BUTTON_RIGHT:
+					world.inp["dash"] = true
 				MOUSE_BUTTON_MIDDLE:
 					world.inp["lock"] = true
 		else:
 			if not captured and _drag_look:
 				_drag_look = false
-				if event.button_index == MOUSE_BUTTON_LEFT and event.position.distance_to(_press_pos) < 8.0 and world.phase == "play":
+				if event.position.distance_to(_press_pos) < 8.0 and world.phase == "play":
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseMotion:
 		if captured:
@@ -173,11 +175,8 @@ func buttons() -> Array:
 	var b: float = S.y - Platform.safe["bottom"]
 	var k := clampf(minf(S.x, S.y) / 560.0, 0.75, 1.3)
 	return [
-		{"id": "hook", "label": "鉤", "pos": Vector2(r - 95 * k, b - 105 * k), "r": 54.0 * k, "col": Color(0.4, 0.9, 1.0)},
-		{"id": "slash", "label": "斬", "pos": Vector2(r - 215 * k, b - 70 * k), "r": 44.0 * k, "col": Color(1.0, 0.8, 0.35)},
-		{"id": "gas", "label": "噴", "pos": Vector2(r - 80 * k, b - 230 * k), "r": 40.0 * k, "col": Color(0.6, 1.0, 0.8)},
-		{"id": "dash", "label": "閃", "pos": Vector2(r - 200 * k, b - 185 * k), "r": 38.0 * k, "col": Color(0.8, 0.6, 1.0)},
-		{"id": "lock", "label": "鎖", "pos": Vector2(r - 60 * k, b - 335 * k), "r": 32.0 * k, "col": Color(1.0, 0.6, 0.5)},
+		{"id": "fly", "label": "按住 飛", "pos": Vector2(r - 105 * k, b - 110 * k), "r": 66.0 * k, "col": Color(0.4, 0.9, 1.0)},
+		{"id": "dash", "label": "閃避", "pos": Vector2(r - 250 * k, b - 75 * k), "r": 46.0 * k, "col": Color(0.85, 0.6, 1.0)},
 		{"id": "pause", "label": "II", "pos": Vector2(r - 40, Platform.safe["top"] + 120.0), "r": 24.0, "col": Color(1, 1, 1)},
 	]
 
@@ -196,9 +195,7 @@ func _touch(e: InputEvent) -> void:
 				btn_touch[idx] = bid
 				btn_down[bid] = true
 				match bid:
-					"slash": world.inp["slash"] = true
 					"dash": world.inp["dash"] = true
-					"lock": world.inp["lock"] = true
 					"pause": _pause()
 			elif e.position.x < size.x * 0.42 and joy_id < 0:
 				joy_id = idx

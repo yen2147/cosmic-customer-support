@@ -44,27 +44,4 @@ func _process(delta: float) -> bool:
 	return false
 
 func _bot() -> void:
-	var p = w.player
-	w.inp["move"] = Vector2.ZERO
-	if w.lock_giant == null:
-		w.inp["lock"] = not w.alive_giants().is_empty()
-		w.inp["hook"] = false
-		w.inp["gas"] = false
-		return
-	var core: Vector3 = w.lock_giant.core_pos(w.lock_core) if w.lock_core != null else w.lock_giant.chest()
-	var pivot: Vector3 = p.global_position + Vector3(0, 1.6, 0)
-	var d0 := (core - pivot).normalized()
-	w.yaw = lerp_angle(w.yaw, atan2(-d0.x, -d0.z), 0.15)
-	w.pitch = lerpf(w.pitch, clampf(asin(d0.y), -1.2, 1.1) - 0.1, 0.15)
-	var d: float = p.global_position.distance_to(core)
-	if not p.hooked:
-		_rehook += 1
-		w.inp["hook"] = _rehook % 6 >= 3
-	else:
-		w.inp["hook"] = d > 3.0
-	w.inp["gas"] = p.hooked and d > 4.0 and p.gas > 10.0
-	if not p.hooked and d > 80.0:
-		w.inp["move"] = Vector2(0, 1)
-		w.inp["gas"] = p.gas > 30.0 and p.is_on_floor()
-	if d < 6.0:
-		w.inp["slash"] = true
+	w.inp["hook"] = not w.alive_giants().is_empty()

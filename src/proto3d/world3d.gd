@@ -11,10 +11,10 @@ const R := 200.0
 const TOWER_POS := Vector3(0, 0, 0)
 const STRIKE_R := 5.5
 const STRIKE_R_LOCK := 8.5
-const AUTO_STRIKE_R := 3.6
+const AUTO_STRIKE_R := 5.0
 const WAVES := [
-	[["sheep", 3]],
-	[["sheep", 3], ["clock", 2]],
+	[["sheep", 2]],
+	[["sheep", 2], ["clock", 2]],
 	[["king", 1], ["clock", 2], ["sheep", 1]],
 ]
 const WALLS := [Color(0.62, 0.56, 0.66), Color(0.68, 0.58, 0.5), Color(0.52, 0.58, 0.68), Color(0.7, 0.66, 0.56), Color(0.58, 0.5, 0.62), Color(0.5, 0.6, 0.6)]
@@ -24,6 +24,7 @@ const ROOFS := [Color(0.16, 0.34, 0.42), Color(0.44, 0.16, 0.24), Color(0.22, 0.
 var phase := "intro"           # intro | play | won | lost
 var wave := 0
 var tower_hp := 100.0
+const TOWER_MAX := 150.0
 var combo := 0
 var best_combo := 0
 var combo_t := 0.0
@@ -63,6 +64,8 @@ var _spawn_queue: Array = []
 var _spawn_t := 0.0
 var _phase_t := 0.0
 var _hook_was := false
+var _rehook_t := 0.0
+var _retarget_t := 0.0
 var _cam_pos := Vector3.ZERO
 var _shake := 0.0
 var _hitstop_until := 0
@@ -509,30 +512,49 @@ func step(dt: float) -> void:
 func _player_tick(dt: float) -> void:
 	var b := cam_basis()
 	var can_act := phase == "play" or phase == "intro"
-	# hook press / release
+	# One button: hold = fly. The thread goes to the auto-targeted weak point (or a building
+	# toward it when out of reach), reels in automatically, and re-fires after every strike.
+	if can_act:
+		_auto_target(dt)
 	var hook_now: bool = inp["hook"] and can_act
-	if hook_now and not _hook_was:
-		_fire_hook()
-	elif not hook_now and _hook_was:
+	_rehook_t -= dt
+	if hook_now:
+		if not player.hooked and _rehook_t <= 0.0:
+			_fire_hook(not _hook_was)
+			_rehook_t = 0.22
+		elif player.hooked and player.anchor_giant == null and lock_core != null and is_instance_valid(lock_giant):
+			if player.hand().distance_to(lock_giant.core_pos(lock_core)) < Player3D.HOOK_RANGE * 0.9:
+				_fire_hook(false)
+	elif _hook_was:
 		player.release()
 	_hook_was = hook_now
 	if inp["lock"] and can_act:
 		_cycle_lock()
+		_retarget_t = 2.0
 	if inp["dash"] and can_act and player.can_dash():
-		var mv: Vector2 = inp["move"]
-		var dir: Vector3 = -b.z
-		if mv.length() > 0.2:
-			var f := -b.z
-			f.y = 0
-			f = f.normalized()
-			var rt := Vector3(-f.z, 0, f.x)
-			dir = (f * mv.y + rt * mv.x).normalized() + Vector3(0, 0.15, 0)
-		player.dash(dir)
+		player.dash(_dodge_dir(b))
 		_sfx("whoosh", 0.1)
 		_check_perfect()
-	player.step(dt, inp if can_act else {"move": Vector2.ZERO, "gas": false}, b)
+	player.gas = 100.0
+	player.homing = false
+	if player.hooked and player.anchor_giant != null and is_instance_valid(player.anchor_giant) and player.anchor_giant == lock_giant and lock_core != null:
+		var cpos: Vector3 = lock_giant.core_pos(lock_core)
+		player.homing = true
+		player.home_pos = cpos
+		player.anchor_local = (lock_giant as Node3D).to_local(cpos)
+	var step_inp := {"move": inp["move"], "gas": hook_now}
+	player.step(dt, step_inp if can_act else {"move": Vector2.ZERO, "gas": false}, b)
 	max_speed = maxf(max_speed, speed())
-	if player.global_position.y < -35.0:
+	# wind wall at the island's rim: bends you back toward the city
+	var hp2 := Vector2(player.global_position.x, player.global_position.z)
+	if hp2.length() > R - 25.0:
+		var inward := -Vector3(hp2.x, 0, hp2.y).normalized()
+		var k := clampf((hp2.length() - (R - 25.0)) / 25.0, 0.0, 1.5)
+		player.velocity += inward * 90.0 * k * dt
+		var outv: float = player.velocity.dot(-inward)
+		if outv > 0.0 and hp2.length() > R - 8.0:
+			player.velocity += inward * outv
+	if player.global_position.y < -3.0:
 		player.global_position = Vector3(0, 56.0, 9.0)
 		player.velocity = Vector3.ZERO
 		player.release()
@@ -544,11 +566,67 @@ func _player_tick(dt: float) -> void:
 	if can_act:
 		if inp["slash"]:
 			_try_strike(false)
-		elif lock_core != null and is_instance_valid(lock_giant):
-			var d: float = player.global_position.distance_to(lock_giant.core_pos(lock_core))
-			if d < AUTO_STRIKE_R and speed() > 10.0 and player.slash_t <= 0.0:
-				_try_strike(true)
+		elif player.slash_t <= 0.0 and _core_near(AUTO_STRIKE_R):
+			_try_strike(true)
 	_update_aim()
+
+func _core_near(r: float) -> bool:
+	var pp: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+	for g in alive_giants():
+		for c in g.active_cores():
+			if pp.distance_to(g.core_pos(c)) < r:
+				return true
+	return false
+
+## Keeps a target without a lock key: the weak point nearest the centre of the view.
+func _auto_target(dt: float) -> void:
+	_retarget_t -= dt
+	var stuck_on_giant: bool = player.hooked and player.anchor_giant != null
+	if lock_giant != null and (_retarget_t > 0.0 or stuck_on_giant):
+		return
+	_retarget_t = 0.6
+	var fwd := -cam_basis().z
+	var origin: Vector3 = camera.global_position
+	var best = null
+	var best_s := INF
+	var cur_s := INF
+	for g in alive_giants():
+		for c in g.active_cores():
+			var to: Vector3 = g.core_pos(c) - origin
+			var ang := acos(clampf(fwd.dot(to.normalized()), -1.0, 1.0))
+			var sc := ang * 1.2 + to.length() / 45.0
+			if g == lock_giant:
+				cur_s = sc
+			if sc < best_s:
+				best_s = sc
+				best = [g, c]
+	if best == null:
+		return
+	if lock_giant == null or best_s < cur_s - 0.5:
+		lock_giant = best[0]
+		lock_core = best[1]
+
+## Dodge away from the attack aimed at you (or along the stick / camera).
+func _dodge_dir(b: Basis) -> Vector3:
+	var mv: Vector2 = inp["move"]
+	if mv.length() > 0.2:
+		var f := -b.z
+		f.y = 0
+		f = f.normalized()
+		var rt := Vector3(-f.z, 0, f.x)
+		return (f * mv.y + rt * mv.x).normalized() + Vector3(0, 0.15, 0)
+	var pp: Vector3 = player.hand()
+	for g in alive_giants():
+		if g.state == "windup":
+			var away: Vector3 = pp - g.target_point
+			if g.attack_kind == "stomp":
+				return Vector3(0, 1, 0)
+			away.y = maxf(away.y, 0.0)
+			if away.length() < 0.5:
+				away = b.x
+			var side := away.normalized().cross(Vector3.UP).normalized()
+			return (away.normalized() + side * 0.6 + Vector3(0, 0.3, 0)).normalized()
+	return -b.z
 
 func _update_aim() -> void:
 	var t := _hook_target(false)
@@ -563,10 +641,25 @@ func _hook_target(assist: bool) -> Dictionary:
 		var side := Vector3(hand.x - cp.x, 0, hand.z - cp.z)
 		side = side.normalized() if side.length() > 0.1 else Vector3.RIGHT
 		var gh: float = lock_giant.H
-		var pt: Vector3 = cp + Vector3(0, gh * 0.06, 0) + side * gh * 0.08
+		var pt: Vector3 = cp + side * minf(1.2, gh * 0.04)
 		var dd := hand.distance_to(pt)
 		if dd < Player3D.HOOK_RANGE:
 			return {"ok": true, "point": pt, "giant": lock_giant, "dist": dd}
+		if not assist:
+			return {"ok": false, "dist": dd}
+		# out of reach: swing toward the giant on a building that is in its direction
+		var tdir := Vector3(cp.x - hand.x, 0, cp.z - hand.z).normalized()
+		for elev: float in [0.35, 0.6, 0.18, 0.9]:
+			for off: float in [0.0, 0.3, -0.3, 0.6, -0.6]:
+				var dir := (tdir.rotated(Vector3.UP, off) + Vector3.UP * elev).normalized()
+				var h := _ray(hand, dir)
+				if h.is_empty():
+					continue
+				var hp: Vector3 = h["position"]
+				var hd := hand.distance_to(hp)
+				if hd > 14.0 and hp.y > 3.0:
+					return {"ok": true, "point": hp, "giant": null, "dist": hd}
+		return {"ok": false, "dist": dd}
 		# out of range: fall back to the city in front of the camera, to swing closer
 	var b := cam_basis()
 	var origin := camera.global_position if camera != null else hand
@@ -597,10 +690,11 @@ func _ray(origin: Vector3, dir: Vector3) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * (Player3D.HOOK_RANGE + 12.0), 1 | 2)
 	return space.intersect_ray(q)
 
-func _fire_hook() -> void:
+func _fire_hook(loud: bool = true) -> void:
 	var t := _hook_target(true)
 	if not t.get("ok", false):
-		_sfx("error", 0.0, -10.0)
+		if loud:
+			_sfx("error", 0.0, -10.0)
 		return
 	player.attach(t["point"], t.get("giant"))
 	_sfx("whoosh", 0.15, -6.0)
@@ -710,13 +804,13 @@ func _strike(g, c: Dictionary, spd: float) -> void:
 func _check_perfect() -> void:
 	var pp: Vector3 = player.hand()
 	for g in alive_giants():
-		if g.state != "windup" or g.st_t > 0.45:
+		if g.state != "windup" or g.st_t > 0.65:
 			continue
 		var inside := false
 		if g.attack_kind == "stomp":
 			inside = Vector2(pp.x - g.target_point.x, pp.z - g.target_point.z).length() < g.danger_r * 1.2 and pp.y < 7.0
 		else:
-			inside = pp.distance_to(g.target_point) < g.danger_r * 1.3
+			inside = pp.distance_to(g.target_point) < g.danger_r * 1.6
 		if inside:
 			perfects += 1
 			perfect_buff = 4.0
@@ -739,7 +833,7 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 		shake(0.6)
 		_sparks(point + Vector3(0, 0.5, 0), Color(0.6, 0.5, 1.0), 40)
 	else:
-		hit = pp.distance_to(point) < radius + 0.4
+		hit = pp.distance_to(point) < radius - 0.6
 	if not hit:
 		return
 	if player.invuln > 0.0:
@@ -748,9 +842,10 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 	var away: Vector3 = (player.global_position - g.chest())
 	away.y = 0
 	away = away.normalized() if away.length() > 0.1 else Vector3.BACK
-	player.velocity = away * 24.0 + Vector3(0, 9.0, 0)
+	player.velocity = away * 20.0 + Vector3(0, 8.0, 0)
 	player.release()
-	player.invuln = 1.0
+	_rehook_t = 0.6
+	player.invuln = 1.4
 	combo = 0
 	red_flash = 1.0
 	shake(1.0)
@@ -759,7 +854,7 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 	_banner("被擊中！", "夢光 -%d" % dmg, Color(1.0, 0.45, 0.45), 0.9)
 
 func on_tower_hit(_g, dmg: int) -> void:
-	tower_hp = maxf(0.0, tower_hp - dmg)
+	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX)
 	if _tower_warn_cd <= 0.0:
 		_tower_warn_cd = 6.0
 		warn_t = 2.0
@@ -793,7 +888,7 @@ func _spawn_tick(dt: float) -> void:
 	var f := -cam_basis().z
 	var base_a := atan2(f.z, f.x)
 	var a := base_a + _rng.randf_range(-1.0, 1.0)
-	var rr := R - 22.0
+	var rr := R - 45.0
 	g.global_position = Vector3(cos(a) * rr, 0, sin(a) * rr)
 	g.rotation.y = atan2(g.global_position.x, g.global_position.z)
 	giants.append(g)

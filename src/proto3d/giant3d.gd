@@ -5,11 +5,11 @@ extends Node3D
 const Kit = preload("res://src/proto3d/kit3d.gd")
 
 const KINDS := {
-	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.1, "dmg": 18, "tower": 4,
+	"sheep": {"name": "失眠羊", "h": 22.0, "speed": 3.4, "hp": 100, "windup": 1.45, "dmg": 11, "tower": 4,
 		"body": Color(0.20, 0.16, 0.30), "rim": Color(0.75, 0.6, 1.0), "eye": Color(1.0, 0.85, 0.3)},
-	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 0.85, "dmg": 14, "tower": 3,
+	"clock": {"name": "遲到鬧鐘", "h": 17.0, "speed": 5.8, "hp": 70, "windup": 1.15, "dmg": 9, "tower": 3,
 		"body": Color(0.24, 0.15, 0.10), "rim": Color(1.0, 0.55, 0.25), "eye": Color(1.0, 0.3, 0.2)},
-	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.25, "dmg": 28, "tower": 10,
+	"king": {"name": "永夜之王", "h": 38.0, "speed": 2.4, "hp": 150, "windup": 1.6, "dmg": 18, "tower": 9,
 		"body": Color(0.08, 0.07, 0.18), "rim": Color(0.35, 0.55, 1.0), "eye": Color(0.4, 0.9, 1.0)},
 }
 
@@ -318,7 +318,7 @@ func _start_attack(p: Vector3) -> void:
 	state = "windup"
 	var w: float = info["windup"]
 	st_t = w
-	attack_cd = randf_range(2.6, 3.8) * (0.8 if kind == "clock" else 1.0)
+	attack_cd = randf_range(3.6, 5.2) * (0.8 if kind == "clock" else 1.0)
 	var low: bool = p.y < 6.0
 	if kind == "king" and low and randf() < 0.6:
 		attack_kind = "stomp"

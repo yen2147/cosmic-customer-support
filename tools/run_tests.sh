@@ -9,6 +9,9 @@ if echo "$out" | grep -q "SCRIPT ERROR"; then echo "!! script errors detected"; 
 # 3D prototype: bot play-through must finish with no script errors
 p3=$(godot --headless --fixed-fps 60 --path . -s res://tests/proto3d_test.gd 2>&1)
 p3code=$?
+lazy=$(P3_SKILL=0 godot --headless --fixed-fps 60 --path . -s res://tests/proto3d_test.gd 2>&1)
+echo "$lazy" | grep "^P3 {" | sed 's/^P3/P3 lazy/'
+echo "$lazy" | grep -q "SCRIPT ERROR" && { echo "!! 3D script errors (lazy bot)"; exit 1; }
 echo "$p3" | grep "^P3"
 if echo "$p3" | grep -q "SCRIPT ERROR"; then echo "!! 3D script errors detected"; exit 1; fi
 exit $p3code
