@@ -57,10 +57,10 @@ func _draw() -> void:
 	_bar(Vector2(safe_l, safe_t + 28), bw, 18, p.gas / 100.0, Color(0.4, 0.9, 1.0) if p.gas > 20.0 else Color(1.0, 0.5, 0.3), "星塵")
 	# wave / tower
 	var giants: int = world.alive_giants().size() + world._spawn_queue.size()
-	var narrow := S.x < 640.0
+	var tw := minf(220.0, S.x * 0.3)
+	var narrow := safe_l + bw + 12.0 > (S.x - tw) * 0.5
 	var wy := safe_t + (60.0 if narrow else 0.0)
 	_txt(Vector2(0, wy + 16), "第 %d / %d 波 · 巨夢 %d" % [world.wave + 1, world.WAVES.size(), giants], 18, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER, S.x)
-	var tw := minf(220.0, S.x * 0.3)
 	var tcol := Color(1.0, 0.82, 0.45) if world.warn_t <= 0.0 or int(Time.get_ticks_msec() / 150) % 2 == 0 else Color(1, 0.3, 0.3)
 	_bar(Vector2((S.x - tw) * 0.5, wy + 24), tw, 16, world.tower_hp / 100.0, tcol, "夢燈塔")
 	if world.warn_t > 0.0:
