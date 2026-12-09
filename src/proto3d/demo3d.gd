@@ -66,7 +66,7 @@ func tick(dt: float) -> void:
 	match stage:
 		"intro":
 			if stage_t < 0.1:
-				say(0, "示範：先看我打一隻！", "隨時可以按「跳過」", false)
+				say(0, "先看我打一隻！", "隨時可以按「跳過」", false)
 			if giant != null:
 				_look(giant.chest())
 			if stage_t > 2.6:
