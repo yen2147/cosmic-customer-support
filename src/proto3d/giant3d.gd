@@ -87,6 +87,10 @@ func _build() -> void:
 	mat = Kit.shader_mat(Kit.GIANT_SHADER, "giant")
 	mat.set_shader_parameter("body", info["body"])
 	mat.set_shader_parameter("rim", info["rim"])
+	var xr := Kit.shader_mat(Kit.XRAY_SHADER, "xray")
+	xr.set_shader_parameter("col", info["rim"])
+	xr.render_priority = 1
+	mat.next_pass = xr
 	leg_len = H * 0.44
 	var torso_h := H * 0.34
 	var hr := H * 0.085

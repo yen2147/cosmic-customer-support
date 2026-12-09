@@ -103,6 +103,12 @@ func _draw() -> void:
 		_txt(cc + Vector2(16, 24), ("夢核 %.0fm" if world.aim_core else "%.0fm") % world.aim_dist, 14, ccol)
 	elif not p.hooked:
 		_txt(cc + Vector2(16, 24), "勾不到", 14, ccol)
+	# every giant gets a distance tag, even behind buildings
+	for g in world.alive_giants():
+		if g == world.lock_giant:
+			continue
+		var top: Vector3 = g.global_position + Vector3(0, g.H * 1.05, 0)
+		_dot(top, "%dm" % int(p.global_position.distance_to(g.global_position)), Color(0.85, 0.75, 1.0, 0.8))
 	# ankles of nearby giants
 	for g in world.alive_giants():
 		if g.state == "kneel" or g.ankle_cd > 0.0:
@@ -177,11 +183,11 @@ func _draw() -> void:
 		if world.lock_giant == null:
 			tip = "巨夢正在靠近……"
 		elif not p.hooked:
-			tip = "拖曳右半邊畫面瞄準建築，按住「飛」射出月光絲" if touch else "滑鼠瞄準建築或巨夢，按住左鍵射出月光絲"
+			tip = "鏡頭已鎖定巨夢：按住「飛」射過去，用左搖桿繞到背後" if touch and world.lock_cam else ("拖曳右半邊畫面瞄準，按住「飛」射出月光絲" if touch else "滑鼠瞄準建築或巨夢，按住左鍵射出月光絲（F 鎖定）")
 		elif world.lock_giant.state == "kneel":
 			tip = "牠跪下了！瞄準金色夢核，按住飛過去"
 		elif world.strike_zone == "front":
-			tip = "正面會被擋下！勾旁邊的建築盪到背後，或砍腳踝"
+			tip = ("正面會被擋下！按住時推左搖桿繞到背後，或砍腳踝" if touch else "正面會被擋下！按住時按 A/D 繞到背後，或砍腳踝")
 		elif world.strike_zone == "perfect":
 			tip = "就是現在——放開！"
 		else:
@@ -279,7 +285,7 @@ func _draw_help() -> void:
 		"繞到背後，綠圈時放開＝完美斬擊 · 砍腳踝讓巨夢跪下",
 		"右鍵（或 Shift）：閃避　紅圈快打到時按＝完美閃避",
 		"被抓住時連打左鍵掙脫 · 擦過建築加分、撞牆受傷",
-		"巨夢舉手護頸時別斬 · Esc 暫停",
+		"F：鎖定視角（鏡頭跟著巨夢）· 護頸時別斬 · Esc 暫停",
 	]
 	var x: float = Platform.safe["left"] + 12.0
 	var y: float = S.y - Platform.safe["bottom"] - 14.0 - lines.size() * 20.0

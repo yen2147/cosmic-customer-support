@@ -28,6 +28,7 @@ var _press_pos := Vector2.ZERO
 var _end_shown := false
 var _end_t := 0.0
 var low_quality := false
+var _lock_init := false
 var _fps_t := 0.0
 var _fps_frames := 0
 var _fps_checks := 0
@@ -113,6 +114,9 @@ func _process(dt: float) -> void:
 	world.inp["gas"] = gas
 	world.inp["hook"] = hook
 	world.magnet_deg = 7.0 if touch_mode else 4.5
+	if touch_mode and not _lock_init and world.phase == "play":
+		_lock_init = true
+		world.set_lock(true)
 	if world.phase in ["won", "lost"]:
 		_end_t += dt
 		if _end_t > 2.2 and not _end_shown:
@@ -190,6 +194,7 @@ func buttons() -> Array:
 	return [
 		{"id": "fly", "label": "按住 飛", "pos": Vector2(r - 105 * k, b - 110 * k), "r": 66.0 * k, "col": Color(0.4, 0.9, 1.0)},
 		{"id": "dash", "label": "閃避", "pos": Vector2(r - 250 * k, b - 75 * k), "r": 46.0 * k, "col": Color(0.85, 0.6, 1.0)},
+		{"id": "lock", "label": "鎖定開" if world != null and world.lock_cam else "鎖定關", "pos": Vector2(r - 62 * k, b - 245 * k), "r": 36.0 * k, "col": Color(1.0, 0.85, 0.35) if world != null and world.lock_cam else Color(0.7, 0.7, 0.8)},
 		{"id": "pause", "label": "II", "pos": Vector2(r - 40, Platform.safe["top"] + 120.0), "r": 24.0, "col": Color(1, 1, 1)},
 	]
 
@@ -209,6 +214,7 @@ func _touch(e: InputEvent) -> void:
 				btn_down[bid] = true
 				match bid:
 					"dash": world.inp["dash"] = true
+					"lock": world.set_lock(not world.lock_cam)
 					"pause": _pause()
 			elif e.position.x < size.x * 0.42 and joy_id < 0:
 				joy_id = idx

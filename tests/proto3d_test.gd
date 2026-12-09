@@ -27,6 +27,8 @@ func _process(_delta: float) -> bool:
 	frames += 1
 	if w == null or not is_instance_valid(w):
 		return false
+	if OS.get_environment("P3_LOCK") != "" and w.phase == "play" and not w.lock_cam:
+		w.set_lock(true)
 	_bot()
 	min_y = minf(min_y, w.player.global_position.y)
 	if w.phase in ["won", "lost"] or w.play_time > 420.0 or frames > 60 * 4000:
@@ -50,6 +52,9 @@ func _bot() -> void:
 		return
 	if skill <= 0.0:
 		w.inp["hook"] = true
+		return
+	if OS.get_environment("P3_PHONE") != "":
+		_phone_bot()
 		return
 	var hold := true
 	var g = w.lock_giant
@@ -109,6 +114,30 @@ func _bot() -> void:
 		if g2.state == "windup" and g2.st_t < 0.5 and g2.st_t > 0.05 and randf() < skill * 0.25:
 			if p.hand().distance_to(g2.target_point) < g2.danger_r * 1.4:
 				w.inp["dash"] = true
+
+## Plays like a phone player with lock-on: never aims, just holds, steers around with the
+## stick and lets go in the green ring.
+func _phone_bot() -> void:
+	var p = w.player
+	var hold := true
+	var g = w.lock_giant
+	if g != null:
+		var pp: Vector3 = p.global_position + Vector3(0, 0.9, 0)
+		if not g.is_behind(pp) and pp.distance_to(g.chest()) < 40.0:
+			w.inp["move"] = Vector2(1.0, 0.0)
+		if w.strike_zone == "perfect":
+			_cool = 6
+		if p.hooked and p.anchor_node == null and g.is_behind(pp) and w.aim_core:
+			hold = false
+	if p.hooked and p.anchor.distance_to(p.hand()) < 7.0 and w.speed() < 25.0 and p.anchor_node == null:
+		_stall += 1
+		if _stall > 40:
+			_stall = 0
+			_cool = 4
+	if _cool > 0:
+		_cool -= 1
+		hold = false
+	w.inp["hook"] = hold
 
 ## Far away: swing on buildings in the giant's direction (aim where a ray actually hits).
 func _travel(goal: Vector3) -> void:

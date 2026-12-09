@@ -259,7 +259,7 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			rope_len = maxf(2.0, rope_len - REEL_PASSIVE * dt)
 		if anchor_node != null and want_gas and gas > 0.0:
 			# reeling onto a weak point you hooked: the thread drags you straight in
-			var spd1 := clampf(velocity.length(), 28.0, 45.0)
+			var spd1 := clampf(velocity.length(), 26.0, clampf(dist * 1.4 + 18.0, 30.0, 45.0))
 			velocity = velocity.lerp(dir * spd1, 1.0 - exp(-5.0 * dt))
 		if homing and want_gas:
 			# dive at the weak point: bend velocity toward it, never slower than 30 m/s
@@ -267,7 +267,12 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 			var spd0 := clampf(velocity.length(), 30.0, home_cap)
 			velocity = velocity.lerp(to_c.normalized() * spd0, 1.0 - exp(-4.0 * dt))
 		var steer := wish - dir * wish.dot(dir)
-		velocity += steer * SWING_STEER * dt
+		velocity += steer * (SWING_STEER * 1.8 if anchor_giant != null else SWING_STEER) * dt
+		if anchor_giant != null and anchor_node == null and dist < 30.0:
+			# closing in on a giant: bleed off speed so you don't overshoot it
+			var cap := clampf(dist * 1.3 + 14.0, 24.0, MAX_SPEED)
+			if velocity.length() > cap:
+				velocity = velocity.move_toward(velocity.normalized() * cap, 70.0 * dt)
 		if dist > rope_len:
 			var radial := velocity.dot(dir)
 			if radial < 0.0:

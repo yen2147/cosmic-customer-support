@@ -107,6 +107,7 @@ var _focus_min := 0.0
 var _focus_cd := 0.0
 var magnet_deg := 4.5
 var aim_core := false
+var lock_cam := false
 var _roll := 0.0
 var _fov_base := 72.0
 var _retarget_t := 0.0
@@ -604,8 +605,7 @@ func _player_tick(dt: float) -> void:
 	elif player.hooked:
 		player.release()
 	if inp["lock"] and can_act:
-		_cycle_lock()
-		_retarget_t = 2.0
+		set_lock(not lock_cam)
 	if inp["dash"] and can_act and player.can_dash():
 		player.dash(_dodge_dir(b))
 		_sfx("whoosh", 0.1)
@@ -886,6 +886,8 @@ func _core_near(r: float) -> bool:
 ## The weak point the HUD tracks: the nearest one (no camera pull, no auto-aim).
 func _auto_target(dt: float) -> void:
 	_retarget_t -= dt
+	if lock_cam and lock_giant != null and is_instance_valid(lock_giant) and not lock_giant.is_dead():
+		return
 	if lock_giant != null and _retarget_t > 0.0:
 		return
 	_retarget_t = 0.4
@@ -967,8 +969,8 @@ func _hook_target(assist: bool) -> Dictionary:
 	return {"ok": dist < Player3D.HOOK_RANGE and dist > 2.5 and p.y > 0.5, "point": p, "giant": giant, "dist": dist, "core": false}
 
 func _magnet_core(origin: Vector3, fwd: Vector3, hand: Vector3) -> Dictionary:
-	var lim := cos(deg_to_rad(magnet_deg))
 	for g in alive_giants():
+		var lim := cos(deg_to_rad(magnet_deg * (2.0 if lock_cam and g == lock_giant else 1.0)))
 		for c in g.active_cores():
 			var cp: Vector3 = g.core_pos(c)
 			var to: Vector3 = cp - origin
@@ -998,6 +1000,13 @@ func _fire_hook(loud: bool = true) -> void:
 		return
 	player.attach(t["point"], t.get("giant"), t.get("node"))
 	_sfx("whoosh", 0.15, -6.0)
+
+## Lock-on: the camera follows the chosen giant (you still have to get around behind it).
+func set_lock(on: bool) -> void:
+	lock_cam = on
+	if on:
+		_cycle_lock()
+		_sfx("click", 0.0, -4.0)
 
 func _cycle_lock() -> void:
 	var best = null
@@ -1422,6 +1431,15 @@ func _shard_tick(dt: float) -> void:
 func _update_camera(real_dt: float) -> void:
 	if camera == null:
 		return
+	if lock_cam and lock_giant != null and is_instance_valid(lock_giant) and look_idle > 0.5 and phase == "play" and grab_giant == null:
+		var pivot0: Vector3 = player.global_position + Vector3(0, 1.6, 0)
+		var tgt: Vector3 = lock_giant.core_pos(lock_core) if lock_core != null else lock_giant.chest()
+		var d0: Vector3 = tgt - pivot0
+		if d0.length() > 4.0:
+			d0 = d0.normalized()
+			var k0 := 1.0 - exp(-5.0 * real_dt)
+			yaw = lerp_angle(yaw, atan2(-d0.x, -d0.z), k0)
+			pitch = lerpf(pitch, clampf(asin(clampf(d0.y, -1.0, 1.0)) - 0.1, -1.0, 1.0), k0)
 	var b := cam_basis()
 	var spd := speed()
 	var pivot: Vector3 = player.global_position + Vector3(0, 1.7, 0)

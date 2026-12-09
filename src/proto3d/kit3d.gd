@@ -133,6 +133,18 @@ void fragment() {
 }
 """
 
+## Faint outline drawn through buildings so giants are never lost behind the city.
+const XRAY_SHADER := """
+shader_type spatial;
+render_mode unshaded, depth_test_disabled, blend_add, cull_back, shadows_disabled;
+uniform vec4 col : source_color = vec4(0.6, 0.5, 1.0, 1.0);
+void fragment() {
+	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float far_k = smoothstep(28.0, 70.0, length(VERTEX));
+	ALBEDO = col.rgb * (0.06 + rim * rim * 0.5) * far_k;
+}
+"""
+
 const DANGER_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
