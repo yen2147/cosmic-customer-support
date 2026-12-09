@@ -148,8 +148,31 @@ func _draw() -> void:
 			var inside: bool = p.hand().distance_to(tp) < g.danger_r * 1.5 or g.attack_kind == "stomp"
 			if inside:
 				_marker(tp, "!", Color(1.0, 0.25, 0.25), false)
-				if g.st_t < 0.65:
-					_txt(Vector2(0, S.y * 0.5 + 64), ("按「閃避」！" if screen != null and screen.touch_mode else "按右鍵閃避！"), 26, Color(1.0, 0.4, 0.4), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+				pass
+	# DANGER: whole screen says it, no reading needed
+	if world.danger_on > 0.0 and world.grab_giant == null:
+		var dk: float = world.danger_on
+		var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.03)
+		draw_rect(Rect2(Vector2.ZERO, S), Color(1.0, 0.0, 0.05, 0.16 * dk + 0.08 * pulse2 * dk))
+		_vignette(Color(1.0, 0.0, 0.0, 0.7 * dk))
+		var touch3: bool = screen != null and screen.touch_mode
+		var big := "閃避！" if touch3 else "閃避！ 右鍵"
+		_txt(Vector2(0, S.y * 0.5 - 30), big, int((64 if S.x > 600 else 52) * (1.0 + 0.12 * pulse2)), Color(1, 1, 1, dk), HORIZONTAL_ALIGNMENT_CENTER, S.x, 12)
+	# demo caption
+	if world.demo != null and world.demo.caption != "":
+		var dm = world.demo
+		var ca := clampf(dm.cap_t * 4.0, 0.0, 1.0)
+		var bw2 := minf(S.x - 24.0, 640.0)
+		var bx := (S.x - bw2) * 0.5
+		var by: float = Platform.safe["top"] + 96.0
+		draw_rect(Rect2(bx, by, bw2, 92), Color(0.04, 0.02, 0.1, 0.82 * ca))
+		draw_rect(Rect2(bx, by, bw2, 92), Color(1.0, 0.85, 0.4, 0.9 * ca), false, 2.0)
+		var head := ("示範 %d/5　" % dm.step if dm.step >= 1 and dm.step <= 5 else "示範　")
+		_txt(Vector2(bx, by + 38), head + dm.caption, 26 if S.x > 600 else 21, Color(1.0, 0.9, 0.5, ca), HORIZONTAL_ALIGNMENT_CENTER, bw2, 6)
+		if dm.sub != "":
+			_txt(Vector2(bx, by + 72), dm.sub, 18 if S.x > 600 else 16, Color(1, 1, 1, ca), HORIZONTAL_ALIGNMENT_CENTER, bw2)
+		if screen != null and not screen.touch_mode:
+			_txt(Vector2(bx, by + 112), "按 Enter 跳過示範", 15, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, bw2)
 	# banner
 	if world.big_t > 0.0 and world.big_text != "":
 		var a2 := clampf(world.big_t * 2.5, 0.0, 1.0)
@@ -177,7 +200,7 @@ func _draw() -> void:
 	if world.white_flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(1, 1, 1, world.white_flash * 0.45))
 	# contextual coach line
-	if world.kills < 3 and world.phase == "play" and world.grab_giant == null:
+	if world.kills < 3 and world.phase == "play" and world.grab_giant == null and world.demo == null:
 		var tip := ""
 		var touch: bool = screen != null and screen.touch_mode
 		if world.lock_giant == null:
@@ -196,7 +219,7 @@ func _draw() -> void:
 	if screen != null:
 		if screen.touch_mode:
 			_draw_touch()
-		elif show_help:
+		elif show_help and world.demo == null:
 			_draw_help()
 		if not screen.touch_mode and not screen.captured and world.phase == "play" and world.running:
 			_txt(Vector2(0, S.y - Platform.safe["bottom"] - (200.0 if show_help else 90.0)), "點一下畫面可用滑鼠轉視角", 16, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, S.x)
@@ -283,7 +306,7 @@ func _draw_help() -> void:
 	var lines := [
 		"滑鼠瞄準，按住左鍵（或空白鍵）：射絲飛過去　放開：斬擊",
 		"繞到背後，綠圈時放開＝完美斬擊 · 砍腳踝讓巨夢跪下",
-		"右鍵（或 Shift）：閃避　紅圈快打到時按＝完美閃避",
+		"畫面變慢變紅 → 按右鍵（或 Shift）閃避＝完美閃避",
 		"被抓住時連打左鍵掙脫 · 擦過建築加分、撞牆受傷",
 		"F：鎖定視角（鏡頭跟著巨夢）· 護頸時別斬 · Esc 暫停",
 	]
@@ -304,8 +327,17 @@ func _draw_touch() -> void:
 		draw_arc(hint_p, 52.0, 0, TAU, 32, Color(1, 1, 1, 0.18), 2.0)
 		_txt(hint_p + Vector2(-40, 6), "移動", 16, Color(1, 1, 1, 0.4), HORIZONTAL_ALIGNMENT_CENTER, 80)
 	for b in sc.buttons():
+		if float(b["r"]) <= 0.0:
+			continue
 		var held: bool = sc.btn_down.get(b["id"], false)
 		var col: Color = b["col"]
+		if b["id"] == "dash" and world.danger_on > 0.5:
+			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.03)
+			var rr: float = float(b["r"]) * (1.35 + 0.15 * pulse)
+			draw_circle(b["pos"], rr, Color(1.0, 0.2, 0.2, 0.55 + 0.3 * pulse))
+			draw_arc(b["pos"], rr + 10.0, 0, TAU, 40, Color(1, 1, 1, 0.9), 4.0)
+			_txt(b["pos"] + Vector2(-rr, 10), "閃避！", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, rr * 2.0)
+			continue
 		draw_circle(b["pos"], b["r"], Color(col.r, col.g, col.b, 0.55 if held else 0.28))
 		draw_arc(b["pos"], b["r"], 0, TAU, 32, Color(col.r, col.g, col.b, 0.9), 2.5)
 		_txt(b["pos"] + Vector2(-b["r"], 8), b["label"], 22 if b["r"] > 40 else 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, b["r"] * 2.0)

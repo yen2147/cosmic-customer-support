@@ -16,6 +16,9 @@ echo "$lazy" | grep -q "P3 FAIL" && { echo "!! hold-only bot won: game needs ski
 lazyl=$(P3_LOCK=1 P3_SKILL=0 godot --headless --fixed-fps 60 --path . -s res://tests/proto3d_test.gd 2>&1)
 echo "$lazyl" | grep "^P3 {" | sed 's/^P3/P3 lazy+lock/'
 echo "$lazyl" | grep -q "SCRIPT ERROR\|P3 FAIL" && { echo "!! lock-on hold-only bot won or errored"; exit 1; }
+demo=$(godot --headless --fixed-fps 60 --path . -s res://tests/demo3d_test.gd 2>&1)
+echo "$demo" | grep "^DEMO"
+echo "$demo" | grep -q "SCRIPT ERROR\|DEMO FAIL" && { echo "!! demo did not show every step"; exit 1; }
 echo "$p3" | grep "^P3"
 if echo "$p3" | grep -q "SCRIPT ERROR"; then echo "!! 3D script errors detected"; exit 1; fi
 exit $p3code

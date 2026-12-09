@@ -6,6 +6,7 @@ extends Node3D
 const Kit = preload("res://src/proto3d/kit3d.gd")
 const Player3D = preload("res://src/proto3d/player3d.gd")
 const Giant3D = preload("res://src/proto3d/giant3d.gd")
+const Demo3D = preload("res://src/proto3d/demo3d.gd")
 
 const R := 200.0
 const TOWER_POS := Vector3(0, 0, 0)
@@ -108,6 +109,9 @@ var _focus_cd := 0.0
 var magnet_deg := 4.5
 var aim_core := false
 var lock_cam := false
+var demo = null
+var danger_on := 0.0          # >0 while an attack is about to land on you (HUD cue)
+var danger_dir := Vector3.ZERO
 var _roll := 0.0
 var _fov_base := 72.0
 var _retarget_t := 0.0
@@ -554,12 +558,18 @@ func step(dt: float) -> void:
 		if _phase_t > 1.2:
 			phase = "play"
 			_start_wave(0)
+	if demo != null:
+		demo.tick(dt)
+		if demo.finished:
+			end_demo()
+			return
 	if phase == "play":
 		play_time += dt
 		combo_t -= dt
 		if combo_t <= 0.0 and combo > 0:
 			combo = 0
-		_spawn_tick(dt)
+		if demo == null:
+			_spawn_tick(dt)
 	_player_tick(dt)
 	for g in giants.duplicate():
 		if not is_instance_valid(g):
@@ -567,7 +577,7 @@ func step(dt: float) -> void:
 			continue
 		g.tick(dt)
 	_shard_tick(dt)
-	if phase == "play":
+	if phase == "play" and demo == null:
 		_check_waves()
 		if player.hp <= 0.0 or tower_hp <= 0.0:
 			_end(false)
@@ -609,7 +619,10 @@ func _player_tick(dt: float) -> void:
 	if inp["dash"] and can_act and player.can_dash():
 		player.dash(_dodge_dir(b))
 		_sfx("whoosh", 0.1)
+
 		_check_perfect()
+		danger_on = 0.0
+	_danger_tick(dt)
 	player.homing = false
 	var cd := core_dist()
 	if cd < 900.0:
@@ -656,6 +669,36 @@ func _player_tick(dt: float) -> void:
 	_validate_lock()
 	_update_aim()
 
+## An attack is about to land on you: slow time right down, flash red, ring an alarm.
+## Pressing dodge any time during this slow-down is a perfect dodge.
+func _danger_tick(dt: float) -> void:
+	danger_on = maxf(0.0, danger_on - dt * 0.5)
+	if grab_giant != null or player.invuln > 0.0:
+		return
+	var pp: Vector3 = player.hand()
+	for g in alive_giants():
+		if g.state != "windup" or g.st_t > 0.5 or g.st_t < 0.03:
+			continue
+		var inside := false
+		if g.attack_kind == "stomp":
+			inside = Vector2(pp.x - g.target_point.x, pp.z - g.target_point.z).length() < g.danger_r * 1.1 and pp.y < 6.0
+		else:
+			inside = pp.distance_to(g.target_point) < g.danger_r + 1.0
+		if not inside:
+			continue
+		danger_on = 1.0
+		danger_dir = g.target_point
+		if not g.warned:
+			g.warned = true
+			_end_focus("")
+			_slowmo(0.3, int(g.st_t / 0.3 * 1000.0) + 150)
+			_sfx("error", 0.0, 2.0)
+			_sfx("glitch", 0.0, -2.0)
+			shake(0.25)
+			if demo != null:
+				demo.on_event("warn")
+		return
+
 ## Bullet time: diving at an open weak point from behind slows the world right down.
 func _focus_tick(cd: float, behind: bool, hook_now: bool) -> void:
 	var cp: Vector3 = lock_giant.core_pos(lock_core)
@@ -667,6 +710,8 @@ func _focus_tick(cd: float, behind: bool, hook_now: bool) -> void:
 			_focus_until = Time.get_ticks_msec() + FOCUS_MS
 			_focus_min = cd
 			focuses += 1
+			if demo != null:
+				demo.on_event("focus")
 			_sfx("buff", 0.0, -6.0)
 		return
 	_focus_min = minf(_focus_min, cd)
@@ -714,7 +759,7 @@ func _release_slash() -> void:
 					_cut_ankle(g2, ap)
 					return
 	if best == null or best_d > GOOD_R:
-		if best_d < GOOD_R + 8.0:
+		if best_d < GOOD_R + 8.0 and demo == null:
 			_toast("太遠了！靠近金圈再放開", Color(0.8, 0.8, 0.9))
 			_sfx("slash", 0.2, -10.0)
 		return
@@ -733,6 +778,8 @@ func _cut_ankle(g, ap: Vector3) -> void:
 	if not g.cut_ankle():
 		return
 	ankle_cuts += 1
+	if demo != null:
+		demo.on_event("ankle")
 	combo += 1
 	combo_t = 6.0
 	_add_score(150)
@@ -757,6 +804,8 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 	best_combo = maxi(best_combo, combo)
 	_add_score((300 + int(spd * 4.0)) if perfect else 100)
 	player.gas = minf(100.0, player.gas + (15.0 if perfect else 5.0))
+	if demo != null and perfect:
+		demo.on_event("strike")
 	if perfect:
 		perfect_strikes += 1
 		_popup(cp + Vector3(0, 1.4, 0), "完美 %d" % dmg, Color(1.0, 0.35, 0.3), 1.35)
@@ -786,6 +835,8 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 
 func _kill_cam(g, cp: Vector3) -> void:
 	kills += 1
+	if demo != null:
+		demo.on_event("kill")
 	_add_score(1500 if g.is_boss() else 500)
 	player.gas = minf(100.0, player.gas + 20.0)
 	_slowmo(0.12, 950)
@@ -969,6 +1020,8 @@ func _hook_target(assist: bool) -> Dictionary:
 	return {"ok": dist < Player3D.HOOK_RANGE and dist > 2.5 and p.y > 0.5, "point": p, "giant": giant, "dist": dist, "core": false}
 
 func _magnet_core(origin: Vector3, fwd: Vector3, hand: Vector3) -> Dictionary:
+	if demo != null and demo.stage != "nape":
+		return {}
 	for g in alive_giants():
 		var lim := cos(deg_to_rad(magnet_deg * (2.0 if lock_cam and g == lock_giant else 1.0)))
 		for c in g.active_cores():
@@ -999,6 +1052,8 @@ func _fire_hook(loud: bool = true) -> void:
 			_sfx("error", 0.0, -10.0)
 		return
 	player.attach(t["point"], t.get("giant"), t.get("node"))
+	if demo != null:
+		demo.on_event("hook")
 	_sfx("whoosh", 0.15, -6.0)
 
 ## Lock-on: the camera follows the chosen giant (you still have to get around behind it).
@@ -1053,6 +1108,8 @@ func _check_perfect() -> void:
 		if inside:
 			perfects += 1
 			perfect_buff = 4.0
+			if demo != null:
+				demo.on_event("perfect_dodge")
 			player.gas = 100.0
 			player.invuln = maxf(player.invuln, 0.8)
 			g.stun(2.2)
@@ -1237,6 +1294,71 @@ func _ink_burst(p: Vector3, h: float) -> void:
 	ps.global_position = p
 	ps.emitting = true
 	get_tree().create_timer(2.0, true, false, true).timeout.connect(ps.queue_free)
+
+# ------------------------------------------------------------------ demo
+
+## The game plays one giant by itself with captions, then hands over.
+func start_demo() -> void:
+	demo = Demo3D.new(self)
+	phase = "play"
+	big_t = 0.0
+	lock_cam = false
+	var g := Giant3D.new()
+	add_child(g)
+	g.setup(self, "sheep")
+	g.global_position = Vector3(-55, 0, -25)
+	g.rotation.y = atan2(g.global_position.x, g.global_position.z)
+	g.attack_cd = 99.0
+	giants.append(g)
+	demo.giant = g
+
+func end_demo() -> void:
+	demo = null
+	for g in giants:
+		if is_instance_valid(g):
+			g.queue_free()
+	giants.clear()
+	_spawn_queue.clear()
+	lock_giant = null
+	lock_core = null
+	player.release()
+	player.grabbed = false
+	grab_giant = null
+	player.global_position = Vector3(0, 0.2, 48)
+	player.velocity = Vector3.ZERO
+	player.hp = 100.0
+	player.gas = 100.0
+	yaw = 0.0
+	pitch = 0.0
+	tower_hp = 100.0
+	score = 0
+	combo = 0
+	best_combo = 0
+	kills = 0
+	perfects = 0
+	perfect_strikes = 0
+	near_misses = 0
+	escapes = 0
+	ankle_cuts = 0
+	focuses = 0
+	max_speed = 0.0
+	play_time = 0.0
+	focus_on = false
+	_slow_until = 0
+	_hitstop_until = 0
+	danger_on = 0.0
+	phase = "intro"
+	_phase_t = 0.0
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	cfg.set_value("dream3d", "demo_seen", true)
+	cfg.save(BEST_PATH)
+	_banner("第 1 波", "換你了！巨夢來襲", Color(1.0, 0.85, 0.4), 2.5)
+
+static func demo_seen() -> bool:
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	return bool(cfg.get_value("dream3d", "demo_seen", false))
 
 # ------------------------------------------------------------------ waves
 

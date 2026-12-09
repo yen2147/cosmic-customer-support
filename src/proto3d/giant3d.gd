@@ -29,6 +29,9 @@ var fell_done := false
 var guard_cd := 3.0
 var ankle_cd := 0.0
 var can_guard := false
+var warned := false
+var force_kind := ""
+var track_target := false
 var leg_len := 1.0
 var target_point := Vector3.ZERO
 var danger_r := 5.0
@@ -320,7 +323,7 @@ func tick(dt: float) -> void:
 					world.on_tower_hit(self, int(info["tower"]))
 		"windup":
 			st_t -= dt
-			if attack_kind == "grab" and st_t > 0.28:
+			if (attack_kind == "grab" and st_t > 0.28) or (track_target and st_t > 0.3):
 				target_point = target_point.lerp(p + Vector3(0, 0.9, 0), 1.0 - exp(-6.0 * dt))
 				danger.global_position = target_point
 			var dir := Vector3(target_point.x - global_position.x, 0, target_point.z - global_position.z)
@@ -362,7 +365,17 @@ func _threat_behind(p: Vector3) -> bool:
 			return randf() < 0.04
 	return false
 
+## Demo: make the giant swing at the player right now.
+func force_swipe(p: Vector3) -> void:
+	if state == "dead":
+		return
+	force_kind = "swipe"
+	_start_attack(p)
+	track_target = true
+
 func _start_attack(p: Vector3) -> void:
+	warned = false
+	track_target = false
 	state = "windup"
 	cur_windup = float(info["windup"]) * windup_k
 	st_t = cur_windup
@@ -371,7 +384,9 @@ func _start_attack(p: Vector3) -> void:
 	var low: bool = p.y < 6.0
 	var to_p := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
 	var front: float = -global_basis.z.dot(to_p.normalized())
-	if front > 0.35 and to_p.length() < H * 0.6 + 7.0 and randf() < 0.55:
+	var forced := force_kind
+	force_kind = ""
+	if forced == "" and front > 0.35 and to_p.length() < H * 0.6 + 7.0 and randf() < 0.55:
 		attack_kind = "grab"
 		cur_windup = maxf(0.6, cur_windup * 0.8)
 		st_t = cur_windup
@@ -387,7 +402,7 @@ func _start_attack(p: Vector3) -> void:
 		danger_mat.set_shader_parameter("col", Color(1.0, 0.55, 0.1))
 		var lp := to_local(target_point)
 		strike_arm = arm_r if lp.x >= 0.0 else arm_l
-	elif kind == "king" and low and randf() < 0.6:
+	elif forced == "" and kind == "king" and low and randf() < 0.6:
 		attack_kind = "stomp"
 		target_point = Vector3(global_position.x, 0.0, global_position.z)
 		danger_r = H * 0.6

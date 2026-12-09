@@ -204,10 +204,10 @@ func release() -> void:
 	rope.visible = false
 
 func can_dash() -> bool:
-	return dash_cd <= 0.0 and gas >= DASH_COST
+	return dash_cd <= 0.0
 
 func dash(dir: Vector3) -> void:
-	gas -= DASH_COST
+	gas = maxf(0.0, gas - DASH_COST)
 	dash_cd = 0.8
 	invuln = maxf(invuln, 0.5)
 	since_dash = 0.0

@@ -69,6 +69,8 @@ func _ready() -> void:
 	add_child(hud)
 	resized.connect(_on_resized)
 	_on_resized()
+	if params.get("demo", false) or not DreamWorld.demo_seen():
+		world.call_deferred("start_demo")
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -114,7 +116,7 @@ func _process(dt: float) -> void:
 	world.inp["gas"] = gas
 	world.inp["hook"] = hook
 	world.magnet_deg = 7.0 if touch_mode else 4.5
-	if touch_mode and not _lock_init and world.phase == "play":
+	if touch_mode and not _lock_init and world.phase == "play" and world.demo == null:
 		_lock_init = true
 		world.set_lock(true)
 	if world.phase in ["won", "lost"]:
@@ -145,6 +147,9 @@ func _input(event: InputEvent) -> void:
 				return
 			KEY_H:
 				hud.show_help = not hud.show_help
+			KEY_ENTER, KEY_KP_ENTER:
+				if world.demo != null and overlay == null:
+					world.end_demo()
 		if overlay != null:
 			return
 		match event.physical_keycode:
@@ -193,8 +198,9 @@ func buttons() -> Array:
 	var k := clampf(minf(S.x, S.y) / 560.0, 0.75, 1.3)
 	return [
 		{"id": "fly", "label": "按住 飛", "pos": Vector2(r - 105 * k, b - 110 * k), "r": 66.0 * k, "col": Color(0.4, 0.9, 1.0)},
-		{"id": "dash", "label": "閃避", "pos": Vector2(r - 250 * k, b - 75 * k), "r": 46.0 * k, "col": Color(0.85, 0.6, 1.0)},
+		{"id": "dash", "label": "閃避", "pos": Vector2(r - 245 * k, b - 80 * k), "r": 54.0 * k, "col": Color(0.85, 0.6, 1.0)},
 		{"id": "lock", "label": "鎖定開" if world != null and world.lock_cam else "鎖定關", "pos": Vector2(r - 62 * k, b - 245 * k), "r": 36.0 * k, "col": Color(1.0, 0.85, 0.35) if world != null and world.lock_cam else Color(0.7, 0.7, 0.8)},
+		{"id": "skip", "label": "跳過示範", "pos": Vector2(r - 52, Platform.safe["top"] + 250.0), "r": 40.0 if world != null and world.demo != null else 0.0, "col": Color(1, 1, 1)},
 		{"id": "pause", "label": "II", "pos": Vector2(r - 40, Platform.safe["top"] + 120.0), "r": 24.0, "col": Color(1, 1, 1)},
 	]
 
@@ -215,6 +221,9 @@ func _touch(e: InputEvent) -> void:
 				match bid:
 					"dash": world.inp["dash"] = true
 					"lock": world.set_lock(not world.lock_cam)
+					"skip":
+						if world.demo != null:
+							world.end_demo()
 					"pause": _pause()
 			elif e.position.x < size.x * 0.42 and joy_id < 0:
 				joy_id = idx
@@ -280,9 +289,19 @@ func _pause() -> void:
 	joy_vec = Vector2.ZERO
 	_panel("暫停", ["3D 試玩版 · 夢境守望者"], [
 		["繼續", _resume, Color("2f6f5a")],
+		["跳過示範" if world.demo != null else "看示範教學", _demo_btn, Color("6a4a8f")],
 		["重新開始", _restart],
 		["回到標題", _to_title],
 	])
+
+func _demo_btn() -> void:
+	if world.demo != null:
+		world.end_demo()
+		_resume()
+	else:
+		Engine.time_scale = 1.0
+		if Game.main != null:
+			Game.main.show_screen("proto3d", {"demo": true})
 
 func _resume() -> void:
 	if overlay != null:
