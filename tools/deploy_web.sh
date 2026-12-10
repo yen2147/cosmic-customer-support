@@ -8,6 +8,15 @@ mkdir -p build/web && touch build/.gdignore
 godot --headless --path . --export-release "Web" build/web/index.html
 rm -f build/web/*.import
 touch build/web/.nojekyll
+# iOS Safari caches home-screen icons by URL: publish them under content-hashed names so a
+# changed icon is always fetched fresh ("Add to Home Screen" otherwise keeps the old picture).
+H=$(md5 -q build/web/index.apple-touch-icon.png 2>/dev/null || md5sum build/web/index.apple-touch-icon.png | cut -c1-32)
+H=$(echo "$H" | cut -c1-8)
+cp build/web/index.apple-touch-icon.png "build/web/apple-touch-icon-$H.png"
+cp build/web/index.icon.png "build/web/icon-$H.png"
+sed -i.bak -e "s|href=\"index.apple-touch-icon.png\"|sizes=\"180x180\" href=\"apple-touch-icon-$H.png\"|" \
+  -e "s|href=\"index.icon.png\"|href=\"icon-$H.png\"|" build/web/index.html
+rm -f build/web/index.html.bak
 # Extra static web games kept in extras/ (ignored by Godot) are published next to the Godot build
 for d in extras/*/; do
   [ -d "$d" ] || continue
