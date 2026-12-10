@@ -36,7 +36,7 @@ const HEROES := {
 	"xingyu": {"dmg": 1.0, "speed": 1.0, "gas": 1.0, "focus": 1.0, "hp": 0,
 		"cape": Color(0.18, 0.4, 0.32), "scarf": Color(0.8, 0.14, 0.18), "jacket": Color(0.16, 0.2, 0.38), "tag": "均衡：什麼都會一點"},
 	"tieyan": {"dmg": 1.3, "speed": 0.92, "gas": 1.15, "focus": 1.0, "hp": 30,
-		"cape": Color(0.3, 0.19, 0.11), "scarf": Color(0.88, 0.55, 0.16), "jacket": Color(0.4, 0.26, 0.16), "tag": "重擊：傷害高、夢光多，但慢又耗星塵"},
+		"cape": Color(0.5, 0.33, 0.19), "scarf": Color(0.88, 0.55, 0.16), "jacket": Color(0.4, 0.26, 0.16), "tag": "重擊：傷害高、耐打，但慢又耗星塵"},
 	"xiaoling": {"dmg": 0.85, "speed": 1.1, "gas": 0.85, "focus": 1.5, "hp": -10,
 		"cape": Color(0.38, 0.22, 0.5), "scarf": Color(1.0, 0.8, 0.25), "jacket": Color(0.5, 0.3, 0.64), "tag": "靈巧：飛得快、子彈時間長，傷害低"},
 }

@@ -123,7 +123,7 @@ func pick_hero(chapter: int) -> void:
 		var hs: Dictionary = Story.HEROES[id]
 		var hrow := HBoxContainer.new()
 		hrow.add_theme_constant_override("separation", 8)
-		var pic := _portrait_box(id, 84.0, id in unlocked)
+		var pic := _portrait_box(id, 132.0, id in unlocked)
 		hrow.add_child(pic)
 		var ok: bool = id in unlocked
 		var txt := "%s\n%s" % [Story.CAST[id]["name"], hs["tag"]] if ok else "%s\n在故事模式裡帶領過一章後解鎖" % Story.CAST[id]["name"]
@@ -134,7 +134,7 @@ func pick_hero(chapter: int) -> void:
 				Game.main.show_screen("proto3d", {"hero": hid})
 			else:
 				_go_story(chapter, hid), 19, Color("4a3a6a") if ok else Color("2a2438"))
-		b.custom_minimum_size = Vector2(w - 92, 84)
+		b.custom_minimum_size = Vector2(w - 140, 132)
 		b.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 		b.disabled = not ok
 		hrow.add_child(b)

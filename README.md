@@ -3,11 +3,11 @@
 
 3D 高速飛行 × 斬巨人 × Roguelite。
 眠城是一座漂浮在雲海上的城市，中央的「夢燈塔」守護所有人的夢。今晚惡夢膨脹成巨夢，沿著五條大道走向燈塔。
-你是守夢人「星羽」：射出月光絲勾住建築高速飛行，繞到巨夢背後，斬斷後頸的金色夢核。
+你是守夜人「星羽」、「鐵岩」或「小鈴」：射出月光絲勾住建築高速飛行，繞到巨夢背後，斬斷後頸的金色夢核。
 
-**版本：** 1.0.0
+**版本：** 1.2.2
 **引擎：** Godot 4.7（Compatibility renderer）
-**平台：** Web（主要 Demo）、Android、iOS、Windows、macOS（只有 Web 版有部署與實測，見 [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)）
+**平台：** Web（主要 Demo）、Android、iOS、Windows、macOS（Web 版有部署與實測，Android 版在模擬器上實測，見 [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)）
 
 ---
 

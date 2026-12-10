@@ -79,6 +79,16 @@ func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
 	var who: String = look.get("id", "xingyu")
+	# Camera-side fill light: the chase camera sits behind the hero while the moon is
+	# usually in front, so without this the back (cape, hair, features) turns black.
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(0.6, 2.1, 2.6)
+	fill.omni_range = 5.5
+	fill.light_energy = 1.3
+	fill.light_color = Color(0.85, 0.88, 1.0)
+	fill.light_cull_mask = 2
+	fill.shadow_enabled = false
+	model.add_child(fill)
 	var navy := Kit.flat(look.get("jacket", Color(0.14, 0.17, 0.32)), 0.0, 0.7)
 	var cloth := Kit.flat(Color(0.82, 0.78, 0.7), 0.0, 0.9)
 	var skin := Kit.flat(look.get("skin", Color(0.98, 0.84, 0.72)), 0.0, 0.6)
@@ -94,6 +104,7 @@ func _build_model() -> void:
 		mi.mesh = mesh
 		mi.material_override = m
 		mi.position = pos
+		mi.layers = 1 | 2  # layer 2 = lit by the hero's own fill light
 		(parent if parent != null else model).add_child(mi)
 		return mi
 	var cap := func(r: float, h: float) -> CapsuleMesh:
@@ -173,9 +184,10 @@ func _build_model() -> void:
 			# smaller, orange twin tails with yellow ties, goggles on the forehead
 			model.scale = Vector3(0.93, 0.93, 0.93)
 			for side in [-1, 1]:
-				var tail: MeshInstance3D = add.call(cap.call(0.075, 0.42), hair, Vector3(side * 0.24, 1.5, 0.06))
-				tail.rotation.z = side * 0.25
-				add.call(sph.call(0.05), scarf_m, Vector3(side * 0.22, 1.68, 0.06))
+				# tails swing out past the cape edges so they read from the chase camera
+				var tail: MeshInstance3D = add.call(cap.call(0.09, 0.5), hair, Vector3(side * 0.36, 1.5, 0.04))
+				tail.rotation.z = side * 0.55
+				add.call(sph.call(0.06), scarf_m, Vector3(side * 0.24, 1.68, 0.04))
 				var lens: MeshInstance3D = add.call(CylinderMesh.new(), Kit.glow(Color(0.5, 0.92, 1.0), 0.9), Vector3(side * 0.08, 1.74, -0.15))
 				(lens.mesh as CylinderMesh).top_radius = 0.055
 				(lens.mesh as CylinderMesh).bottom_radius = 0.055
