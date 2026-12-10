@@ -216,6 +216,13 @@ func _warm_fx(step_i: int) -> void:
 			player.rope.visible = true
 			player.jets.emitting = true
 
+## Stop a particle emitter after `life` seconds; the tween dies with the node if it is freed first.
+func _stop_later(ps: Node, life: float) -> void:
+	var tw := ps.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_interval(life)
+	tw.tween_callback(ps.set.bind("emitting", false))
+
 func _end_prewarm() -> void:
 	if _warm != null:
 		_warm.queue_free()
@@ -1968,7 +1975,7 @@ func _blood(p: Vector3, dir: Vector3, n: int, speed_max: float, parent: Node3D =
 	var t := (life if life > 0.0 else 0.0) + 1.6
 	get_tree().create_timer(t, true, false, true).timeout.connect(ps.queue_free)
 	if life > 0.0:
-		get_tree().create_timer(life, true, false, true).timeout.connect(func(): if is_instance_valid(ps): ps.emitting = false)
+		_stop_later(ps, life)
 	return ps
 
 ## Hot steam rising off a wound (the giant evaporates where it is cut).
@@ -2002,7 +2009,7 @@ func _steam(p: Vector3, n: int, size: float, life: float, parent: Node3D = null,
 		add_child(ps)
 		ps.global_position = p
 	ps.emitting = true
-	get_tree().create_timer(life, true, false, true).timeout.connect(func(): if is_instance_valid(ps): ps.emitting = false)
+	_stop_later(ps, life)
 	get_tree().create_timer(life + 2.5, true, false, true).timeout.connect(ps.queue_free)
 
 ## Glowing slash wound left on the giant's body, fades out.
