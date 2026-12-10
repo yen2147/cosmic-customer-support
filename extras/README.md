@@ -7,4 +7,4 @@
 
 | 文件夹 | 内容 | 源码仓库 |
 |---|---|---|
-| `volleyball/` | 方块排球 Cube Volley（3D 排球网页游戏） | yen2147/volleyball-3d-game |
+| `volleyball/` | 方块排球 Cube Volley（3D 排球网页游戏，`npm run build` 打包后的版本） | yen2147/volleyball-3d-game |
