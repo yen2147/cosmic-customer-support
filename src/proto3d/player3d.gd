@@ -78,9 +78,10 @@ func _ready() -> void:
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var navy := Kit.flat(Color(0.14, 0.17, 0.32), 0.0, 0.7)
+	var who: String = look.get("id", "xingyu")
+	var navy := Kit.flat(look.get("jacket", Color(0.14, 0.17, 0.32)), 0.0, 0.7)
 	var cloth := Kit.flat(Color(0.82, 0.78, 0.7), 0.0, 0.9)
-	var skin := Kit.flat(Color(0.98, 0.84, 0.72), 0.0, 0.6)
+	var skin := Kit.flat(look.get("skin", Color(0.98, 0.84, 0.72)), 0.0, 0.6)
 	var hair := Kit.flat(look.get("hair", Color(0.16, 0.1, 0.08)), 0.0, 0.8)
 	var leather := Kit.flat(Color(0.32, 0.2, 0.12), 0.0, 0.6)
 	var metal := Kit.flat(Color(0.72, 0.76, 0.82), 0.0, 0.25)
@@ -140,6 +141,50 @@ func _build_model() -> void:
 	hr.scale = Vector3(1.0, 0.8, 1.05)
 	var fringe: MeshInstance3D = add.call(boxm.call(Vector3(0.34, 0.08, 0.1)), hair, Vector3(0, 1.67, -0.17))
 	fringe.rotation.x = 0.3
+	# per-hero features, matching the story portraits
+	match who:
+		"xingyu":
+			# messy fringe tufts and a cowlick
+			for i in 3:
+				var tuft: MeshInstance3D = add.call(boxm.call(Vector3(0.09, 0.14, 0.05)), hair, Vector3(-0.1 + i * 0.1, 1.63, -0.2))
+				tuft.rotation = Vector3(0.4, 0.0, (i - 1) * 0.35)
+			var lick: MeshInstance3D = add.call(boxm.call(Vector3(0.05, 0.16, 0.05)), hair, Vector3(0.04, 1.82, 0.0))
+			lick.rotation.z = -0.5
+		"tieyan":
+			# broad build, cropped grey hair, full beard, long coat, metal shoulder plate
+			model.scale = Vector3(1.12, 1.05, 1.12)
+			hr.scale = Vector3(0.98, 0.62, 1.0)
+			hr.position.y = 1.64
+			fringe.visible = false
+			var beard: MeshInstance3D = add.call(sph.call(0.16), hair, Vector3(0, 1.47, -0.08))
+			beard.scale = Vector3(1.05, 0.85, 0.8)
+			# long coat tails behind and at the sides (legs stay visible in front)
+			var tail_b: MeshInstance3D = add.call(boxm.call(Vector3(0.56, 0.46, 0.05)), navy, Vector3(0, 0.5, 0.2))
+			tail_b.rotation.x = -0.18
+			for side in [-1, 1]:
+				var tail_s: MeshInstance3D = add.call(boxm.call(Vector3(0.05, 0.42, 0.34)), navy, Vector3(side * 0.29, 0.52, 0.04))
+				tail_s.rotation.z = side * 0.1
+			for side in [-1, 1]:
+				var collar: MeshInstance3D = add.call(boxm.call(Vector3(0.05, 0.18, 0.2)), navy, Vector3(side * 0.13, 1.42, 0.02))
+				collar.rotation.z = side * 0.3
+			var plate: MeshInstance3D = add.call(sph.call(0.16), metal, Vector3(0.36, 1.3, 0.0))
+			plate.scale = Vector3(1.25, 0.55, 1.3)
+		"xiaoling":
+			# smaller, orange twin tails with yellow ties, goggles on the forehead
+			model.scale = Vector3(0.93, 0.93, 0.93)
+			for side in [-1, 1]:
+				var tail: MeshInstance3D = add.call(cap.call(0.075, 0.42), hair, Vector3(side * 0.24, 1.5, 0.06))
+				tail.rotation.z = side * 0.25
+				add.call(sph.call(0.05), scarf_m, Vector3(side * 0.22, 1.68, 0.06))
+				var lens: MeshInstance3D = add.call(CylinderMesh.new(), Kit.glow(Color(0.5, 0.92, 1.0), 0.9), Vector3(side * 0.08, 1.74, -0.15))
+				(lens.mesh as CylinderMesh).top_radius = 0.055
+				(lens.mesh as CylinderMesh).bottom_radius = 0.055
+				(lens.mesh as CylinderMesh).height = 0.04
+				lens.rotation.x = PI / 2.0 - 0.5
+			var strap: MeshInstance3D = add.call(CylinderMesh.new(), leather, Vector3(0, 1.71, 0.02))
+			(strap.mesh as CylinderMesh).top_radius = 0.215
+			(strap.mesh as CylinderMesh).bottom_radius = 0.215
+			(strap.mesh as CylinderMesh).height = 0.04
 	var scarf: MeshInstance3D = add.call(CylinderMesh.new(), scarf_m, Vector3(0, 1.38, 0))
 	(scarf.mesh as CylinderMesh).top_radius = 0.13
 	(scarf.mesh as CylinderMesh).bottom_radius = 0.16

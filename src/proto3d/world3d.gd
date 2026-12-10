@@ -159,7 +159,7 @@ func _ready() -> void:
 		hero = "xingyu"
 	hero_s = Story.HEROES[hero]
 	player = Player3D.new()
-	player.look = {"cape": hero_s["cape"], "scarf": hero_s["scarf"], "hair": Story.CAST[hero]["hair"]}
+	player.look = {"id": hero, "cape": hero_s["cape"], "scarf": hero_s["scarf"], "jacket": hero_s["jacket"], "hair": Story.CAST[hero]["hair"], "skin": Story.CAST[hero]["skin"]}
 	add_child(player)
 	player.global_position = Vector3(0, 0.2, 48)
 	_apply_upgrades()

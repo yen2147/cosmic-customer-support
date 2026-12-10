@@ -9,13 +9,13 @@ const SAVE_PATH := "user://dream3d.cfg"
 
 const CAST := {
 	"xingyu": {"name": "星羽", "side": "眠城 · 守夜人", "col": Color(0.55, 0.9, 1.0),
-		"hair": Color(0.16, 0.1, 0.08), "skin": Color(0.98, 0.84, 0.72), "outfit": Color(0.18, 0.36, 0.3), "style": "short",
+		"hair": Color(0.2, 0.13, 0.1), "skin": Color(0.98, 0.84, 0.72), "outfit": Color(0.18, 0.36, 0.3), "style": "short",
 		"bio": "眠城最年輕的守夜人，總想知道「為什麼」。\n心願：保護眠城的每一個人——後來，她想保護的變成了「每一個人」。"},
 	"tieyan": {"name": "鐵岩", "side": "眠城 · 守夜人隊長", "col": Color(1.0, 0.72, 0.4),
-		"hair": Color(0.55, 0.55, 0.58), "skin": Color(0.86, 0.68, 0.54), "outfit": Color(0.32, 0.22, 0.16), "style": "beard",
+		"hair": Color(0.62, 0.62, 0.66), "skin": Color(0.86, 0.67, 0.54), "outfit": Color(0.32, 0.22, 0.16), "style": "beard",
 		"bio": "大家叫他岩叔，守夜三十年的老隊長。他知道燈塔的秘密，一直把愧疚藏在心裡。\n心願：讓年輕人不必揹起先人留下的重擔。"},
 	"xiaoling": {"name": "小鈴", "side": "眠城 · 工匠", "col": Color(1.0, 0.85, 0.35),
-		"hair": Color(0.85, 0.45, 0.2), "skin": Color(1.0, 0.86, 0.76), "outfit": Color(0.5, 0.3, 0.6), "style": "twin",
+		"hair": Color(0.92, 0.48, 0.2), "skin": Color(1.0, 0.87, 0.77), "outfit": Color(0.5, 0.3, 0.6), "style": "twin",
 		"bio": "月光絲的發明者，能修好燈塔所有齒輪的天才。\n心願：做出一台讓誰都不必犧牲的機器。"},
 	"xi": {"name": "汐", "side": "夜岸 · 夢行者", "col": Color(0.65, 0.7, 1.0),
 		"hair": Color(0.85, 0.88, 0.98), "skin": Color(0.78, 0.8, 0.92), "outfit": Color(0.16, 0.18, 0.38), "style": "long",
@@ -34,11 +34,11 @@ const CAST := {
 ## Playable wardens. dmg/speed/gas/focus are multipliers; hp is added to the 100 base.
 const HEROES := {
 	"xingyu": {"dmg": 1.0, "speed": 1.0, "gas": 1.0, "focus": 1.0, "hp": 0,
-		"cape": Color(0.18, 0.36, 0.3), "scarf": Color(0.75, 0.12, 0.16), "tag": "均衡：什麼都會一點"},
+		"cape": Color(0.18, 0.4, 0.32), "scarf": Color(0.8, 0.14, 0.18), "jacket": Color(0.16, 0.2, 0.38), "tag": "均衡：什麼都會一點"},
 	"tieyan": {"dmg": 1.3, "speed": 0.92, "gas": 1.15, "focus": 1.0, "hp": 30,
-		"cape": Color(0.36, 0.24, 0.14), "scarf": Color(0.85, 0.55, 0.15), "tag": "重擊：傷害高、夢光多，但慢又耗星塵"},
+		"cape": Color(0.3, 0.19, 0.11), "scarf": Color(0.88, 0.55, 0.16), "jacket": Color(0.4, 0.26, 0.16), "tag": "重擊：傷害高、夢光多，但慢又耗星塵"},
 	"xiaoling": {"dmg": 0.85, "speed": 1.1, "gas": 0.85, "focus": 1.5, "hp": -10,
-		"cape": Color(0.45, 0.25, 0.55), "scarf": Color(1.0, 0.8, 0.25), "tag": "靈巧：飛得快、子彈時間長，傷害低"},
+		"cape": Color(0.38, 0.22, 0.5), "scarf": Color(1.0, 0.8, 0.25), "jacket": Color(0.5, 0.3, 0.64), "tag": "靈巧：飛得快、子彈時間長，傷害低"},
 }
 
 ## hero "" = the player picks. waves: same format as DreamWorld.WAVES.
