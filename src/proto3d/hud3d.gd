@@ -24,14 +24,16 @@ const WARM_SIZES := [13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 30, 36, 46, 52, 64]
 func _draw_warm() -> void:
 	var S := size
 	draw_rect(Rect2(Vector2.ZERO, S), Color(0.03, 0.02, 0.08, 1.0))
+	# glyphs: one size per loading frame, so no single frame does much work
+	var i: int = world.warm_frames % WARM_SIZES.size()
+	var fs: int = WARM_SIZES[i]
 	var c := Color(1, 1, 1, 0.02)
-	var y := 20.0
-	for fs in WARM_SIZES:
-		for ol in [0, 4, 6, 8, 10, 12]:
-			if ol > 0:
-				draw_string_outline(_font, Vector2(0, y), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ol, c)
-		draw_string(_font, Vector2(0, y), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
-		y += 4.0
+	draw_string_outline(_font, Vector2(0, 20), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, c)
+	draw_string(_font, Vector2(0, 20), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+	var done := 1.0 - float(world.warm_frames) / maxf(1.0, float(world._warm_steps.size() * world.WARM_GAP + 8))
+	var bw := minf(300.0, S.x * 0.6)
+	draw_rect(Rect2((S.x - bw) * 0.5, S.y * 0.5 + 24, bw, 8), Color(0.2, 0.18, 0.35))
+	draw_rect(Rect2((S.x - bw) * 0.5, S.y * 0.5 + 24, bw * done, 8), Color(0.85, 0.8, 1.0))
 	var t := "夢境載入中…"
 	_txt(Vector2(0, S.y * 0.5), t, 30, Color(0.85, 0.8, 1.0), HORIZONTAL_ALIGNMENT_CENTER, S.x, 6)
 

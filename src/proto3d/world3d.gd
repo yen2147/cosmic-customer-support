@@ -155,47 +155,66 @@ var warm_frames := 0
 var _warm: Node3D
 
 func _prewarm() -> void:
-	warm_frames = 30
+	# Spread over many frames: compiling everything in one frame can stall a phone GPU for
+	# seconds, and iOS then kills the WebGL context ("context lost").
 	_warm = Node3D.new()
 	add_child(_warm)
 	_fx_assets()
-	var front := Vector3(0, 0, 18)
-	var i := 0
-	for k in ["sheep", "clock", "king"]:
-		var g := Giant3D.new()
-		_warm.add_child(g)
-		g.setup(self, k)
-		g.global_position = front + Vector3((i - 1) * 16.0, 0, -i * 10.0)
-		g.zone_back.visible = true
-		g.zone_front.visible = true
-		g.beam.visible = true
-		g.beam.global_position = g.global_position + Vector3(0, 10, 0)
-		var sm := SphereMesh.new()
-		sm.radius = 3.0
-		sm.height = 6.0
-		g.danger.mesh = sm
-		g.danger.global_position = g.global_position + Vector3(0, 6, 4)
-		g.danger.visible = true
-		if i == 0:
-			_wound(g.torso, Vector3(0, g.H * 0.2, g.H * 0.1), Vector3.RIGHT, 2.0)
-		i += 1
-	var fx := front + Vector3(0, 4, 14)
-	_blood(fx, Vector3.UP, 8, 6.0, _warm)
-	_steam(fx, 6, 1.0, 1.0, _warm)
-	_dust_ring(fx, 3.0, 8)
-	_sparks(fx, Color(1.0, 0.8, 0.6), 6)
-	_slash_flash(fx, Vector3.FORWARD * 5.0)
-	_drop_shards(fx, 2)
-	_ankle_gore(fx + Vector3(4, 0, 0))
-	_steam(fx, 6, 1.0, 0.4, _warm, Color(0.9, 0.08, 0.1, 0.45))
-	for g0 in _warm.get_children():
-		if g0 is Giant3D:
-			g0.beam.transparency = 0.4
-			g0.zone_back.transparency = 0.3
-			g0.zone_front.transparency = 0.3
-			g0.mat.set_shader_parameter("flash", 0.5)
-	player.rope.visible = true
-	player.jets.emitting = true
+	_warm_steps = [
+		_warm_giant.bind("sheep", 0), _warm_giant.bind("clock", 1), _warm_giant.bind("king", 2),
+		_warm_fx.bind(0), _warm_fx.bind(1), _warm_fx.bind(2), _warm_fx.bind(3),
+	]
+	warm_frames = _warm_steps.size() * WARM_GAP + 8
+
+const WARM_GAP := 4
+var _warm_steps: Array = []
+var _warm_i := 0
+
+func _warm_tick() -> void:
+	_warm_i += 1
+	var k := _warm_i / WARM_GAP
+	if _warm_i % WARM_GAP == 1 and k < _warm_steps.size():
+		(_warm_steps[k] as Callable).call()
+
+func _warm_giant(kind_id: String, i: int) -> void:
+	var g := Giant3D.new()
+	_warm.add_child(g)
+	g.setup(self, kind_id)
+	g.global_position = Vector3((i - 1) * 16.0, 0, 18.0 - i * 10.0)
+	g.zone_back.visible = true
+	g.zone_front.visible = true
+	g.zone_back.transparency = 0.3
+	g.zone_front.transparency = 0.3
+	g.beam.visible = true
+	g.beam.transparency = 0.4
+	g.beam.global_position = g.global_position + Vector3(0, 10, 0)
+	var sm := SphereMesh.new()
+	sm.radius = 3.0
+	sm.height = 6.0
+	g.danger.mesh = sm
+	g.danger.global_position = g.global_position + Vector3(0, 6, 4)
+	g.danger.visible = true
+	g.mat.set_shader_parameter("flash", 0.5)
+	if i == 0:
+		_wound(g.torso, Vector3(0, g.H * 0.2, g.H * 0.1), Vector3.RIGHT, 2.0)
+
+func _warm_fx(step_i: int) -> void:
+	var fx := Vector3(0, 4, 32)
+	match step_i:
+		0:
+			_blood(fx, Vector3.UP, 8, 6.0, _warm)
+			_steam(fx, 6, 1.0, 1.0, _warm)
+		1:
+			_dust_ring(fx, 3.0, 8)
+			_sparks(fx, Color(1.0, 0.8, 0.6), 6)
+			_slash_flash(fx, Vector3.FORWARD * 5.0)
+		2:
+			_drop_shards(fx, 2)
+			_ankle_gore(fx + Vector3(4, 0, 0))
+			_steam(fx, 6, 1.0, 0.4, _warm, Color(0.9, 0.08, 0.1, 0.45))
+		3:
+			player.rope.visible = true
+			player.jets.emitting = true
 
 func _end_prewarm() -> void:
 	if _warm != null:
@@ -655,6 +674,7 @@ func _process(delta: float) -> void:
 		ts = _slow_scale
 	if warm_frames > 0:
 		warm_frames -= 1
+		_warm_tick()
 		_update_camera(0.016)
 		if warm_frames == 0:
 			_end_prewarm()

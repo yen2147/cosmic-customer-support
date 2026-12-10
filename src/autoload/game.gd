@@ -1,7 +1,7 @@
 extends Node
 ## Game: settings (volume, scale, fullscreen) and the root screen reference.
 
-const VERSION := "1.0.0"
+const VERSION := "1.0.1"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}
