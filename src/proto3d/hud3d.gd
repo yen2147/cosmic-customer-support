@@ -138,9 +138,33 @@ func _draw() -> void:
 				mcol = Color(1.0, 0.35, 0.35)
 				lab = "護住了！"
 		if world.lock_giant.state == "kneel":
-			lab = "跪下了！" if zone == "" else lab
+			lab = "" if zone == "" else lab
 		_marker(cp, lab, mcol, true)
 		_strike_ring(cp, d, zone)
+	# open napes: big gold call-out with a countdown ring while a giant kneels
+	for g in world.alive_giants():
+		if g.state == "kneel" and g.nape_core() != null:
+			var np: Vector3 = g.core_pos(g.nape_core())
+			if not world.camera.is_position_behind(np):
+				var sp: Vector2 = world.camera.unproject_position(np) * (S / world.camera.get_viewport().get_visible_rect().size)
+				var left := clampf(g.st_t / 3.4, 0.0, 1.0)
+				var pr := 34.0 + 6.0 * sin(Time.get_ticks_msec() * 0.015)
+				draw_arc(sp, pr, 0.0, TAU, 40, Color(0, 0, 0, 0.35), 7.0)
+				draw_arc(sp, pr, -PI / 2.0, -PI / 2.0 + TAU * left, 40, Color(1.0, 0.82, 0.3), 7.0)
+				var f := get_theme_default_font()
+				var fs := 30
+				var txt := "後頸露出！"
+				var ntw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				draw_string_outline(f, sp + Vector2(-ntw * 0.5, pr + 36.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.2, 0.08, 0.0))
+				draw_string(f, sp + Vector2(-ntw * 0.5, pr + 36.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.85, 0.35))
+	# green edge flash when you slip behind a giant
+	if world.behind_cue > 0.0:
+		var bc := Color(0.4, 1.0, 0.5, 0.45 * world.behind_cue)
+		var ew := 26.0
+		draw_rect(Rect2(0, 0, S.x, ew), bc)
+		draw_rect(Rect2(0, S.y - ew, S.x, ew), bc)
+		draw_rect(Rect2(0, 0, ew, S.y), bc)
+		draw_rect(Rect2(S.x - ew, 0, ew, S.y), bc)
 	# danger arrows for attacks aimed at you
 	for g in world.alive_giants():
 		if g.state == "windup":

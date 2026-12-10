@@ -233,6 +233,26 @@ func _build_island() -> void:
 	sb.add_child(cs)
 	add_child(sb)
 
+## Five wide radial avenues the giants walk down, so they never stand inside a building.
+const AVENUE_HALF := 17.0
+const AVENUE_A0 := -2.7148  # one avenue passes the demo giant's spot (-55, 0, -25)
+
+static func avenue_angles() -> Array:
+	var out := []
+	for k in 5:
+		out.append(wrapf(AVENUE_A0 + TAU * k / 5.0, -PI, PI))
+	return out
+
+## Distance from a ground point to the nearest avenue centre line (rays from the plaza out).
+static func avenue_dist(p: Vector2) -> float:
+	var best := 1e9
+	for a in avenue_angles():
+		var d := Vector2(cos(a), sin(a))
+		var t := p.dot(d)
+		var dist := p.length() if t < 0.0 else absf(p.x * d.y - p.y * d.x)
+		best = minf(best, dist)
+	return best
+
 func _build_city() -> void:
 	var walls := SurfaceTool.new()
 	walls.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -254,6 +274,8 @@ func _build_city() -> void:
 			var c := Vector2(x0 + 9.0, z0 + 9.0)
 			var d := c.length()
 			if d < 50.0 or d > R - 16.0:
+				continue
+			if avenue_dist(c) < AVENUE_HALF + 12.8:
 				continue
 			var roll := r.randf()
 			if roll < 0.24:
@@ -321,7 +343,7 @@ func _build_city() -> void:
 	for gx in range(-6, 7):
 		for gz in range(-6, 7):
 			var p := Vector3(gx * 30.0 + 3.0, 0, gz * 30.0 + 3.0)
-			if p.length() < 44.0 or p.length() > R - 10.0:
+			if p.length() < 44.0 or p.length() > R - 10.0 or avenue_dist(Vector2(p.x, p.z)) < AVENUE_HALF:
 				continue
 			Kit.prism(props, p, 0.12, 0.0, 5.0, 5, Color(0.12, 0.1, 0.16))
 			Kit.blob(bulbs, p + Vector3(0, 5.2, 0), 0.38, Color.WHITE)
@@ -610,6 +632,7 @@ func step(dt: float) -> void:
 			giants.erase(g)
 			continue
 		g.tick(dt)
+		_exposed_cue(g)
 	_shard_tick(dt)
 	_splat_tick(dt / maxf(Engine.time_scale, 0.04))
 	if phase == "play" and demo == null:
@@ -809,6 +832,50 @@ func _release_slash() -> void:
 	var _unused := was_focus
 	_strike(g, c, speed(), best_d <= PERFECT_R or perfect_buff > 0.0)
 
+## "You got behind it": a sound + big green word the moment the nape opens up to you.
+func _exposed_cue(g) -> void:
+	var was: bool = g.get_meta("was_exposed", false)
+	g.set_meta("was_exposed", g.exposed)
+	if g.exposed and not was and g.state != "kneel" and phase == "play" and demo == null:
+		var t := Time.get_ticks_msec()
+		if t - int(g.get_meta("cue_ms", -99999)) > 2500:
+			g.set_meta("cue_ms", t)
+			behind_cue = 1.0
+			_sfx("buff", 0.05, -2.0)
+			_toast("繞到背後了！後頸破綻！", Color(0.45, 1.0, 0.55))
+
+func _dust_ring(gp: Vector3, r: float, n: int) -> void:
+	var ps := CPUParticles3D.new()
+	ps.one_shot = true
+	ps.explosiveness = 1.0
+	ps.amount = _q(n)
+	ps.lifetime = 1.4
+	ps.local_coords = false
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	ps.emission_ring_axis = Vector3.UP
+	ps.emission_ring_radius = r
+	ps.emission_ring_inner_radius = r * 0.4
+	ps.emission_ring_height = 0.5
+	ps.direction = Vector3(0, 0.25, 0)
+	ps.spread = 85.0
+	ps.initial_velocity_min = 6.0
+	ps.initial_velocity_max = 14.0
+	ps.gravity = Vector3(0, -2.0, 0)
+	ps.damping_min = 3.0
+	ps.damping_max = 5.0
+	ps.scale_amount_min = 2.0
+	ps.scale_amount_max = 4.0
+	ps.mesh = _puff_mesh
+	ps.material_override = _steam_mat
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.75, 0.68, 0.62, 0.55))
+	gr.set_color(1, Color(0.5, 0.45, 0.45, 0.0))
+	ps.color_ramp = gr
+	add_child(ps)
+	ps.global_position = gp + Vector3(0, 0.5, 0)
+	ps.emitting = true
+	ps.finished.connect(ps.queue_free)
+
 func _cut_ankle(g, ap: Vector3) -> void:
 	if not g.cut_ankle():
 		return
@@ -826,7 +893,13 @@ func _cut_ankle(g, ap: Vector3) -> void:
 	shake(0.7)
 	_sfx("crit", 0.1)
 	_sfx("topple", 0.1, -6.0)
-	_banner("斬斷腳踝！", "牠跪下了——快去斬後頸！", Color(0.6, 0.9, 1.0), 1.4)
+	_banner("斬斷腳踝！", "牠跪下了——後頸露出來了！", Color(0.6, 0.9, 1.0), 1.6)
+	# the knees slam down: dust, a heavy thud, and the camera swings to the open nape
+	_fx_assets()
+	_dust_ring(g.global_position, g.H * 0.35, 36)
+	_sfx("topple", 0.15, -2.0)
+	nape_cam_t = 1.0
+	nape_cam_g = g
 	player.velocity += Vector3(0, 10.0, 0)
 	_rehook_t = 0.2
 
@@ -1426,7 +1499,15 @@ func _spawn_tick(dt: float) -> void:
 	g.can_guard = wave >= 2
 	var f := -cam_basis().z
 	var base_a := atan2(f.z, f.x)
-	var a := base_a + _rng.randf_range(-1.2, 1.2)
+	# come down an avenue roughly in front of the player, rotating so they spread out
+	var cands := []
+	for av in avenue_angles():
+		if absf(angle_difference(base_a, av)) < 1.5:
+			cands.append(av)
+	if cands.is_empty():
+		cands = avenue_angles()
+	_avenue_i += 1
+	var a: float = cands[_avenue_i % cands.size()]
 	var rr := R - 45.0
 	g.global_position = Vector3(cos(a) * rr, 0, sin(a) * rr)
 	g.rotation.y = atan2(g.global_position.x, g.global_position.z)
@@ -1593,6 +1674,10 @@ var _blood_mat: StandardMaterial3D
 var _steam_mat: StandardMaterial3D
 var _drop_mesh: SphereMesh
 var _puff_mesh: SphereMesh
+var _avenue_i := 0
+var nape_cam_t := 0.0
+var nape_cam_g = null
+var behind_cue := 0.0
 var splats: Array = []          # screen splatter for the HUD: {p: Vector2 (0..1), r, t}
 var slash_arc_t := 0.0
 var slash_arc_a := 0.0
@@ -1601,6 +1686,9 @@ func _fx_assets() -> void:
 	if _blood_mat != null:
 		return
 	_blood_mat = StandardMaterial3D.new()
+	_blood_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+	_blood_mat.distance_fade_min_distance = 1.5
+	_blood_mat.distance_fade_max_distance = 6.0
 	_blood_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_blood_mat.vertex_color_use_as_albedo = true
 	_blood_mat.albedo_color = Color(1, 1, 1)
@@ -1780,7 +1868,17 @@ func _splat_tick(dt: float) -> void:
 func _update_camera(real_dt: float) -> void:
 	if camera == null:
 		return
-	if lock_cam and lock_giant != null and is_instance_valid(lock_giant) and look_idle > 0.5 and phase == "play" and grab_giant == null:
+	behind_cue = maxf(0.0, behind_cue - real_dt * 1.5)
+	nape_cam_t = maxf(0.0, nape_cam_t - real_dt)
+	if nape_cam_t > 0.0 and nape_cam_g != null and is_instance_valid(nape_cam_g) and not nape_cam_g.is_dead() and nape_cam_g.nape_core() != null:
+		var pv: Vector3 = player.global_position + Vector3(0, 1.6, 0)
+		var dn: Vector3 = nape_cam_g.core_pos(nape_cam_g.nape_core()) - pv
+		if dn.length() > 3.0:
+			dn = dn.normalized()
+			var kn := 1.0 - exp(-7.0 * real_dt)
+			yaw = lerp_angle(yaw, atan2(-dn.x, -dn.z), kn)
+			pitch = lerpf(pitch, clampf(asin(clampf(dn.y, -1.0, 1.0)) - 0.1, -1.0, 1.0), kn)
+	elif lock_cam and lock_giant != null and is_instance_valid(lock_giant) and look_idle > 0.5 and phase == "play" and grab_giant == null:
 		var pivot0: Vector3 = player.global_position + Vector3(0, 1.6, 0)
 		var tgt: Vector3 = lock_giant.core_pos(lock_core) if lock_core != null else lock_giant.chest()
 		var d0: Vector3 = tgt - pivot0

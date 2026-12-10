@@ -43,6 +43,10 @@ var dead_t := 0.0
 var body: StaticBody3D
 var danger: MeshInstance3D
 var danger_mat: ShaderMaterial
+var zone_back: MeshInstance3D
+var zone_front: MeshInstance3D
+var beam: MeshInstance3D
+var exposed := false         # back of the neck is open to you right now (behind it, or kneeling)
 
 var hips: Node3D
 var torso: Node3D
@@ -255,6 +259,114 @@ func _build() -> void:
 	danger.material_override = danger_mat
 	danger.visible = false
 	add_child(danger)
+	# ground fans: green = its back (where you can strike), red = its front (blocked)
+	var zr := engage_r()
+	var half := acos(-0.2)
+	zone_back = _fan(-half, half, zr, Color(0.35, 1.0, 0.5))
+	zone_front = _fan(half, TAU - half, zr, Color(1.0, 0.3, 0.3))
+	# golden beam that marks an open nape from anywhere in the city
+	beam = MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.15
+	bm.bottom_radius = 0.9
+	bm.height = 70.0
+	bm.radial_segments = 8
+	bm.rings = 1
+	bm.cap_top = false
+	bm.cap_bottom = false
+	beam.mesh = bm
+	var beam_m := StandardMaterial3D.new()
+	beam_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam_m.albedo_color = Color(1.0, 0.8, 0.3, 0.55)
+	beam.material_override = beam_m
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.top_level = true
+	beam.visible = false
+	add_child(beam)
+
+func engage_r() -> float:
+	return H * 0.9 + 14.0
+
+## Flat ground fan from angle a0 to a1 (measured from the giant's back, +Z), fading inward.
+func _fan(a0: float, a1: float, r1: float, col: Color) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r0 := H * 0.22
+	var rb := r1 - 1.6
+	var n := 28
+	for i in n:
+		var t0 := lerpf(a0, a1, float(i) / n)
+		var t1 := lerpf(a0, a1, float(i + 1) / n)
+		var d0 := Vector3(sin(t0), 0, cos(t0))
+		var d1 := Vector3(sin(t1), 0, cos(t1))
+		for band in [[r0, rb, 0.05, 0.22], [rb, r1, 0.6, 0.6]]:
+			var ra: float = band[0]
+			var rbb: float = band[1]
+			var ca := Color(1, 1, 1, band[2])
+			var cb := Color(1, 1, 1, band[3])
+			st.set_color(ca); st.add_vertex(d0 * ra)
+			st.set_color(cb); st.add_vertex(d0 * rbb)
+			st.set_color(cb); st.add_vertex(d1 * rbb)
+			st.set_color(ca); st.add_vertex(d0 * ra)
+			st.set_color(cb); st.add_vertex(d1 * rbb)
+			st.set_color(ca); st.add_vertex(d1 * ra)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = col
+	m.no_depth_test = false
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0, 0.12, 0)
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+## The nape core (the one on the head), if still alive.
+func nape_core():
+	for c in active_cores():
+		if (c["node"] as Node3D).get_parent() == head:
+			return c
+	var ac := active_cores()
+	return ac[0] if not ac.is_empty() else null
+
+func _zone_tick(dt: float) -> void:
+	var dead := state == "dead"
+	var p: Vector3 = world.player.global_position
+	var hd := Vector2(p.x - global_position.x, p.z - global_position.z).length()
+	var near: bool = not dead and world.player_alive() and hd < engage_r() + 45.0
+	zone_back.visible = near
+	zone_front.visible = near
+	if near:
+		var a := clampf(1.0 - (hd - engage_r()) / 45.0, 0.25, 1.0)
+		var kneel := state == "kneel"
+		var fm: StandardMaterial3D = zone_front.material_override
+		fm.albedo_color = (Color(0.35, 1.0, 0.5) if kneel else Color(1.0, 0.3, 0.3)) * Color(1, 1, 1, a)
+		var bm: StandardMaterial3D = zone_back.material_override
+		var pulse := 1.0 + (0.35 * sin(Time.get_ticks_msec() * 0.012) if exposed else 0.0)
+		bm.albedo_color = Color(0.35, 1.0, 0.5, a * pulse)
+	var engaged: bool = world.player_alive() and hd < engage_r() + 6.0
+	exposed = not dead and (state == "kneel" or (engaged and is_behind(p)))
+	var nc = nape_core() if not dead else null
+	beam.visible = exposed and nc != null
+	if beam.visible:
+		var cp := core_pos(nc)
+		beam.global_position = cp + Vector3(0, 35.0, 0)
+		var bmm: StandardMaterial3D = beam.material_override
+		bmm.albedo_color.a = (0.7 if state == "kneel" else 0.45) + 0.15 * sin(Time.get_ticks_msec() * 0.015)
+	for c in cores:
+		if c["alive"]:
+			var big := 1.0
+			if exposed and c == nc:
+				big = 1.9 if state == "kneel" else 1.5
+			c["big"] = lerpf(float(c.get("big", 1.0)), big, 1.0 - exp(-8.0 * dt))
 
 ## Fold the many body parts on each moving piece into one mesh per material
 ## (hundreds of draw calls → a handful; matters a lot on phones).
@@ -346,13 +458,14 @@ func danger_left() -> float:
 	return st_t if state == "windup" else 99.0
 
 func tick(dt: float) -> void:
+	_zone_tick(dt)
 	flash = maxf(0.0, flash - dt * 4.0)
 	mat.set_shader_parameter("flash", flash * 0.3)
 	for c in cores:
 		if c["alive"]:
 			var n: Node3D = c["node"]
 			n.rotate_object_local(Vector3.FORWARD, dt * 2.5)
-			var k := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.008)
+			var k := (1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.008)) * float(c.get("big", 1.0))
 			n.scale = Vector3(k, k, k)
 	if state == "dead":
 		dead_t += dt
@@ -390,9 +503,10 @@ func tick(dt: float) -> void:
 			elif to_tower.length() > stop_r:
 				state = "walk"
 				var dir := to_tower.normalized()
-				global_position += dir * speed * dt
+				if not _blocked_ahead(to_tower.length()):
+					global_position += dir * speed * dt
+					walk_ph += dt * speed * 0.55
 				_face(dir, dt)
-				walk_ph += dt * speed * 0.55
 			else:
 				state = "tower"
 				_face(to_tower.normalized(), dt)
@@ -436,6 +550,16 @@ func tick(dt: float) -> void:
 			if st_t <= 0.0:
 				state = "walk"
 	_animate(dt)
+
+## Queue behind a giant further down the same avenue instead of walking into it.
+func _blocked_ahead(my_r: float) -> bool:
+	for o in world.giants:
+		if o == self or not is_instance_valid(o) or o.is_dead():
+			continue
+		var orr := Vector2(o.global_position.x, o.global_position.z).length()
+		if orr < my_r and global_position.distance_to(o.global_position) < (H + o.H) * 0.42:
+			return true
+	return false
 
 ## Someone is diving at the back of the neck: cover it (later waves).
 func _threat_behind(p: Vector3) -> bool:
@@ -602,9 +726,10 @@ func _animate(dt: float) -> void:
 			tr = Vector3(-3.0, 0, -0.9)
 		"kneel":
 			hips.position.y = lerpf(hips.position.y, H * 0.44 - H * 0.2, 1.0 - exp(-10.0 * dt))
-			torso.rotation.x = lerpf(torso.rotation.x, -0.55, 1.0 - exp(-6.0 * dt))
-			tl = Vector3(-0.6, 0, -0.3)
-			tr = Vector3(-0.6, 0, 0.3)
+			torso.rotation.x = lerpf(torso.rotation.x, -0.85, 1.0 - exp(-6.0 * dt))
+			head.rotation.x = lerpf(head.rotation.x, -0.6, 1.0 - exp(-6.0 * dt))
+			tl = Vector3(-0.3, 0, -0.2)
+			tr = Vector3(-0.3, 0, 0.2)
 			leg_l.rotation.x = lerpf(leg_l.rotation.x, -1.2, 1.0 - exp(-10.0 * dt))
 			leg_r.rotation.x = lerpf(leg_r.rotation.x, -1.2, 1.0 - exp(-10.0 * dt))
 		"stun":
@@ -613,6 +738,8 @@ func _animate(dt: float) -> void:
 			torso.rotation.x = lerpf(torso.rotation.x, 0.35, 1.0 - exp(-6.0 * dt))
 	if state != "stun" and state != "kneel":
 		torso.rotation.x = lerpf(torso.rotation.x, 0.0, 1.0 - exp(-4.0 * dt))
+	if state != "kneel":
+		head.rotation.x = lerpf(head.rotation.x, 0.0, 1.0 - exp(-4.0 * dt))
 	var k := 1.0 - exp(-(18.0 if state == "strike" else 7.0) * dt)
 	arm_l.rotation = arm_l.rotation.lerp(tl, k)
 	arm_r.rotation = arm_r.rotation.lerp(tr, k)
