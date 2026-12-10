@@ -31,7 +31,10 @@ var low_quality := false
 var _lock_init := false
 var _fps_t := 0.0
 var _fps_frames := 0
-var _fps_checks := 0
+var _base_shrink := 1
+var _q_grace := 2.0
+var _q_good := 0
+var _q_ups := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -45,7 +48,8 @@ func _ready() -> void:
 	container.stretch = true
 	low_quality = Platform.is_mobile or touch_mode
 	# phones: render 3D at half resolution (upscaled smoothly); auto-drops further if slow
-	container.stretch_shrink = 2 if low_quality else 1
+	_base_shrink = 2 if low_quality else 1
+	container.stretch_shrink = _base_shrink
 	if low_quality:
 		Engine.max_fps = 60
 	container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -386,23 +390,47 @@ func _resume() -> void:
 
 ## Watches real frame rate for the first ~20 s and lowers the 3D resolution if it is slow.
 func _auto_quality() -> void:
-	if not world.running or _fps_checks >= 6:
+	# Measure only real gameplay: not the loading screen, not the first seconds after it,
+	# and not one-off stalls (those are hitches, not a slow device). A drop is undone if the
+	# device turns out to be fast enough, so one bad moment cannot lower quality for good.
+	if not world.running or world.warm_frames > 0 or _q_ups >= 2:
+		_fps_t = 0.0
+		_fps_frames = 0
+		return
+	var dt := get_process_delta_time() / maxf(Engine.time_scale, 0.04)
+	if _q_grace > 0.0:
+		_q_grace -= dt
+		return
+	if dt > 0.2:
 		return
 	_fps_frames += 1
-	_fps_t += get_process_delta_time() / maxf(Engine.time_scale, 0.04)
+	_fps_t += dt
 	if _fps_t < 3.0:
 		return
 	var fps := _fps_frames / _fps_t
 	_fps_t = 0.0
 	_fps_frames = 0
-	_fps_checks += 1
-	if fps < 42.0 and container.stretch_shrink < 3:
+	if fps < 40.0 and container.stretch_shrink < _base_shrink + 1:
 		container.stretch_shrink += 1
-		if not world.low_quality:
-			world.low_quality = true
-			var we: Node = world.get_node_or_null("WorldEnvironment")
-			if we != null:
-				(we as WorldEnvironment).environment.glow_enabled = false
+		_q_good = 0
+		_set_glow(false)
+	elif fps >= 57.0 and container.stretch_shrink > _base_shrink:
+		_q_good += 1
+		if _q_good >= 2:
+			container.stretch_shrink -= 1
+			_q_ups += 1
+			_q_good = 0
+			_q_grace = 2.0
+			if container.stretch_shrink == 1:
+				_set_glow(true)
+	else:
+		_q_good = 0
+
+func _set_glow(on: bool) -> void:
+	world.low_quality = not on
+	var we: Node = world.get_node_or_null("WorldEnvironment")
+	if we != null:
+		(we as WorldEnvironment).environment.glow_enabled = on
 
 func _show_end() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

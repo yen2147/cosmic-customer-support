@@ -28,8 +28,9 @@ func _draw_warm() -> void:
 	var i: int = world.warm_frames % WARM_SIZES.size()
 	var fs: int = WARM_SIZES[i]
 	var c := Color(1, 1, 1, 0.02)
-	draw_string_outline(_font, Vector2(0, 20), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, c)
-	draw_string(_font, Vector2(0, 20), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+	# drawn just above the top edge: glyphs get rasterized, nothing shows on screen
+	draw_string_outline(_font, Vector2(0, -80), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, c)
+	draw_string(_font, Vector2(0, -80), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
 	var done := 1.0 - float(world.warm_frames) / maxf(1.0, float(world._warm_steps.size() * world.WARM_GAP + 8))
 	var bw := minf(300.0, S.x * 0.6)
 	draw_rect(Rect2((S.x - bw) * 0.5, S.y * 0.5 + 24, bw, 8), Color(0.2, 0.18, 0.35))
