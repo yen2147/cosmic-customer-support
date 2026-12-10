@@ -8,6 +8,12 @@ mkdir -p build/web && touch build/.gdignore
 godot --headless --path . --export-release "Web" build/web/index.html
 rm -f build/web/*.import
 touch build/web/.nojekyll
+# Extra static web games kept in extras/ (ignored by Godot) are published next to the Godot build
+for d in extras/*/; do
+  [ -d "$d" ] || continue
+  rm -rf "build/web/$(basename "$d")"
+  cp -R "$d" "build/web/$(basename "$d")"
+done
 REMOTE=$(git remote get-url origin)
 TMP=$(mktemp -d)
 cp -R build/web/. "$TMP/"
