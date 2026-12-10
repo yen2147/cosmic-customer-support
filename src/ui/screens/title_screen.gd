@@ -3,6 +3,7 @@ extends Control
 
 const UI = preload("res://src/ui/ui.gd")
 const DreamWorld = preload("res://src/proto3d/world3d.gd")
+const Story = preload("res://src/story/story_data.gd")
 
 var params: Dictionary = {}
 var _stars: Array = []
@@ -27,24 +28,25 @@ func rebuild() -> void:
 	UI.full_rect(cc)
 	add_child(cc)
 	_box = VBoxContainer.new()
-	_box.add_theme_constant_override("separation", 14)
+	_box.add_theme_constant_override("separation", 10)
 	cc.add_child(_box)
 	_box.add_child(UI.label("夢境守望者", 64, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	_box.add_child(UI.label("巨 夢 來 襲", 30, Color(0.85, 0.8, 1.0), HORIZONTAL_ALIGNMENT_CENTER))
-	_box.add_child(UI.label("勾住建築高速飛行，繞到巨夢背後，斬斷後頸的夢核", 18, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	_box.add_child(UI.label("眠城與夜岸，兩個世界都只想迎來天亮", 18, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var cfg := ConfigFile.new()
 	cfg.load(DreamWorld.BEST_PATH)
 	var best := int(cfg.get_value("dream3d", "best", 0))
 	_box.add_child(UI.label(("最佳分數 %d · " % best if best > 0 else "") + "夢晶 %d" % DreamWorld.crystals(), 18, Color(0.75, 0.75, 0.9), HORIZONTAL_ALIGNMENT_CENTER))
 	_box.add_child(UI.spacer(10))
 	for b in [
-		["開始守夜", func(): _go({}), Color("2f6f5a")],
+		["故事模式", func(): Game.main.show_screen("chapters", {}), Color("2f6f5a")],
+		["自由守夜", _free, Color("3f5f7a")],
 		["看示範教學", func(): _go({"demo": true}), Color("6a4a8f")],
 		["永久強化", _upgrades, Color("4a3a6a")],
 		["設定", func(): Game.main.open_settings(), Color("3a2f5a")],
 	]:
 		var bt := UI.button(b[0], b[1], 26, b[2])
-		bt.custom_minimum_size = Vector2(320, 58)
+		bt.custom_minimum_size = Vector2(320, 52)
 		bt.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_box.add_child(bt)
 	if Platform.is_desktop and not Platform.is_web:
@@ -52,6 +54,13 @@ func rebuild() -> void:
 		q.custom_minimum_size = Vector2(320, 46)
 		q.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_box.add_child(q)
+
+## Free mode: the classic five waves; pick a hero once more than one is unlocked.
+func _free() -> void:
+	if Story.unlocked_heroes().size() > 1:
+		Game.main.show_screen("chapters", {"free": true})
+	else:
+		_go({})
 
 func _go(p: Dictionary) -> void:
 	Game.main.show_screen("proto3d", p)

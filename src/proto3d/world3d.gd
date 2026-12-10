@@ -8,6 +8,7 @@ const Perks = preload("res://src/proto3d/perks3d.gd")
 const Player3D = preload("res://src/proto3d/player3d.gd")
 const Giant3D = preload("res://src/proto3d/giant3d.gd")
 const Demo3D = preload("res://src/proto3d/demo3d.gd")
+const Story = preload("res://src/story/story_data.gd")
 
 const R := 200.0
 const TOWER_POS := Vector3(0, 0, 0)
@@ -59,6 +60,15 @@ var lock_core = null
 var hint := ""
 var running := true
 var low_quality := false
+# story mode: chapter index (-1 = free mode), its stage setup, and the playable hero
+var chapter := -1
+var stage := {}
+var waves: Array = WAVES
+var hero := "xingyu"
+var hero_s: Dictionary = Story.HEROES["xingyu"]
+var radio_q: Array = []        # [speaker_id, text] waiting to be heard
+var radio_line: Array = []     # the one showing now
+var radio_t := 0.0
 var moon_light: DirectionalLight3D
 
 ## Live quality switch (the screen's quality tiers call this).
@@ -142,7 +152,14 @@ func _ready() -> void:
 	_build_city()
 	_build_lighthouse()
 	_build_decor()
+	if chapter >= 0:
+		stage = Story.CHAPTERS[chapter]
+		waves = stage["waves"]
+	if not Story.HEROES.has(hero):
+		hero = "xingyu"
+	hero_s = Story.HEROES[hero]
 	player = Player3D.new()
+	player.look = {"cape": hero_s["cape"], "scarf": hero_s["scarf"], "hair": Story.CAST[hero]["hair"]}
 	add_child(player)
 	player.global_position = Vector3(0, 0.2, 48)
 	_apply_upgrades()
@@ -154,7 +171,10 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	_cam_pos = player.global_position + Vector3(0, 3, 8)
-	_banner("第 1 波", "巨夢來襲！守住夢燈塔", Color(1.0, 0.85, 0.4), 2.5)
+	if chapter >= 0:
+		_banner(String(stage["title"]), String(stage["sub"]), Color(1.0, 0.85, 0.4), 2.8)
+	else:
+		_banner("第 1 波", "巨夢來襲！守住夢燈塔", Color(1.0, 0.85, 0.4), 2.5)
 	if DisplayServer.get_name() != "headless":
 		_prewarm()
 
@@ -750,6 +770,7 @@ func step(dt: float) -> void:
 	_shard_tick(dt)
 	_splat_tick(dt / maxf(Engine.time_scale, 0.04))
 	_popup_tick(dt / maxf(Engine.time_scale, 0.04))
+	_radio_tick(dt / maxf(Engine.time_scale, 0.04))
 	if phase == "play" and demo == null:
 		_check_waves()
 		if player.hp <= 0.0 or tower_hp <= 0.0:
@@ -880,7 +901,7 @@ func _focus_tick(cd: float, behind: bool, hook_now: bool) -> void:
 	if not focus_on:
 		if _focus_cd <= 0.0 and hook_now and behind and not lock_giant.guarding() and cd < FOCUS_R and cd > perfect_r() * 0.7 and approach > 14.0:
 			focus_on = true
-			_focus_until = Time.get_ticks_msec() + int(FOCUS_MS * (1.0 + 0.4 * perk("focus")))
+			_focus_until = Time.get_ticks_msec() + int(FOCUS_MS * (1.0 + 0.4 * perk("focus")) * float(hero_s["focus"]))
 			_focus_min = cd
 			focuses += 1
 			if demo != null:
@@ -1033,6 +1054,7 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 		# the boss takes several clean cuts per weak point
 		dmg_f = (85.0 + spd * 0.6) if perfect else (20.0 + spd * 0.5)
 	dmg_f *= 1.0 + 0.25 * perk("blade") + (0.4 * perk("combo") if combo >= 5 else 0.0)
+	dmg_f *= float(hero_s["dmg"])
 	var dmg := int(dmg_f)
 	if perfect and perk("shock") > 0:
 		for g2 in alive_giants():
@@ -1484,7 +1506,7 @@ func on_boss_land(g) -> void:
 	_sfx("topple", 0.05, -1.0)
 
 func on_tower_hit(_g, dmg: int) -> void:
-	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX * (1.0 - 0.3 * perk("tower")))
+	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX * (1.0 - 0.3 * perk("tower")) * float(stage.get("tower_k", 1.0)))
 	if _tower_warn_cd <= 0.0:
 		_tower_warn_cd = 6.0
 		warn_t = 2.0
@@ -1624,14 +1646,18 @@ static func demo_seen() -> bool:
 func _start_wave(i: int) -> void:
 	wave = i
 	_spawn_queue.clear()
-	for grp in WAVES[i]:
+	var boss := false
+	for grp in waves[i]:
+		boss = boss or String(grp[0]) == "king"
 		for n in int(grp[1]):
 			_spawn_queue.append(String(grp[0]))
 	_spawn_t = 0.3
-	if i > 0:
-		var last := i == WAVES.size() - 1
-		_banner("第 %d 波" % (i + 1), "永夜之王現身！" if last else "巨夢變得更兇猛了", Color(1.0, 0.85, 0.4), 2.2)
-		if last:
+	if chapter >= 0:
+		for ln in stage["radio"].get(i, []):
+			radio_q.append(ln)
+	if i > 0 or boss:
+		_banner("第 %d 波" % (i + 1), "永夜之王現身！" if boss else "巨夢變得更兇猛了", Color(1.0, 0.85, 0.4), 2.2)
+		if boss:
 			var au = get_node_or_null("/root/Audio")
 			if au != null:
 				au.music("boss")
@@ -1647,7 +1673,7 @@ func _spawn_tick(dt: float) -> void:
 	var g := Giant3D.new()
 	add_child(g)
 	g.setup(self, k)
-	g.windup_k = maxf(0.7, 1.0 - 0.06 * wave)
+	g.windup_k = maxf(0.62, 1.0 - 0.06 * wave - float(stage.get("fast", 0.0)))
 	g.can_guard = wave >= 2
 	var f := -cam_basis().z
 	var base_a := atan2(f.z, f.x)
@@ -1670,7 +1696,7 @@ func _spawn_tick(dt: float) -> void:
 func _check_waves() -> void:
 	if not _spawn_queue.is_empty() or not alive_giants().is_empty():
 		return
-	if wave >= WAVES.size() - 1:
+	if wave >= waves.size() - 1:
 		_end(true)
 		return
 	_add_crystals(1)
@@ -1702,14 +1728,14 @@ func pick_perk(id: String) -> void:
 	var L := perk(id)
 	match id:
 		"gas":
-			player.gas_cost_k = 1.0 - 0.2 * L
+			player.gas_cost_k = (1.0 - 0.2 * L) * float(hero_s["gas"])
 			player.gas_regen_k = (1.0 + 0.4 * L) * (1.0 + 0.1 * up_level("gas"))
 		"swift":
-			player.speed_k = 1.0 + 0.08 * L
+			player.speed_k = (1.0 + 0.08 * L) * float(hero_s["speed"])
 		"dash":
 			player.dash_cd_k = 1.0 - 0.3 * L
 		"tough":
-			player.hp_max = 100.0 + 25.0 * L + 10.0 * up_level("hp")
+			player.hp_max = 100.0 + 25.0 * L + 10.0 * up_level("hp") + float(hero_s["hp"])
 			player.hp = player.hp_max
 	draft = []
 	phase = "play"
@@ -1761,7 +1787,9 @@ func _add_crystals(n: int) -> void:
 	cfg.save(BEST_PATH)
 
 func _apply_upgrades() -> void:
-	player.hp_max = 100.0 + 10.0 * up_level("hp")
+	player.hp_max = 100.0 + 10.0 * up_level("hp") + float(hero_s["hp"])
+	player.speed_k = float(hero_s["speed"])
+	player.gas_cost_k = float(hero_s["gas"])
 	player.hp = player.hp_max
 	player.gas_regen_k = 1.0 + 0.1 * up_level("gas")
 
@@ -1792,8 +1820,10 @@ func _end(won: bool) -> void:
 	_sfx("victory" if won else "defeat", 0.0)
 	if won:
 		_banner("天亮了！", "眠城守住了", Color(1.0, 0.9, 0.5), 3.0)
+		if chapter >= 0:
+			Story.mark_cleared(chapter)
 	else:
-		_banner("夢燈塔熄滅了" if tower_hp <= 0.0 else "星羽倒下了", "", Color(1.0, 0.5, 0.5), 3.0)
+		_banner("夢燈塔熄滅了" if tower_hp <= 0.0 else "%s倒下了" % Story.CAST[hero]["name"], "", Color(1.0, 0.5, 0.5), 3.0)
 
 # ------------------------------------------------------------------ fx
 
@@ -1804,6 +1834,17 @@ func _popup(p: Vector3, text: String, col: Color, k: float) -> void:
 	popups.append({"p": p, "text": text, "col": col, "k": k, "t": 0.0})
 	if popups.size() > 12:
 		popups.pop_front()
+
+## Comms chatter during a chapter: one line at a time, about 3.8 s each.
+func _radio_tick(rdt: float) -> void:
+	if radio_t > 0.0:
+		radio_t -= rdt
+		if radio_t <= 0.0:
+			radio_line = []
+		return
+	if not radio_q.is_empty() and phase == "play":
+		radio_line = radio_q.pop_front()
+		radio_t = clampf(1.6 + String(radio_line[1]).length() * 0.12, 2.8, 5.0)
 
 func _popup_tick(rdt: float) -> void:
 	for pp in popups.duplicate():

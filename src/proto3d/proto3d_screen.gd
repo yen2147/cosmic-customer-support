@@ -67,6 +67,8 @@ func _ready() -> void:
 		Engine.max_fps = 60
 	world = DreamWorld.new()
 	world.low_quality = low_quality
+	world.chapter = int(params.get("chapter", -1))
+	world.hero = String(params.get("hero", "xingyu"))
 	viewport.add_child(world)
 	_q_mode = str(Game.settings.get("quality", "auto"))
 	_set_tier({"high": 0, "mid": 1, "low": 2}.get(_q_mode, 0))
@@ -473,11 +475,22 @@ func _show_end() -> void:
 		var mx: int = int(world.UPGRADES[id]["max"])
 		var lab := "%s（Lv%d/%d · %s）" % [world.UPGRADES[id]["name"], lv, mx, "已滿" if c < 0 else "%d 夢晶" % c]
 		btns.append([lab, _buy.bind(id), Color("4a3a6a") if c >= 0 and DreamWorld.crystals() >= c else Color("2a2438")])
-	btns.append(["再玩一次", _restart, Color("2f6f5a")])
-	btns.append(["回到標題", _to_title])
-	_panel(("評價 %s · 天亮了！" % world.rank) if won else "守夜失敗……（評價 C）", [
+	var title := ("評價 %s · 天亮了！" % world.rank) if won else "守夜失敗……（評價 C）"
+	if world.chapter >= 0:
+		var ch: Dictionary = world.Story.CHAPTERS[world.chapter]
+		title = ("%s · 通關！（評價 %s）" % [ch["title"], world.rank]) if won else "%s · 守夜失敗……" % ch["title"]
+		if won:
+			btns.insert(0, ["繼續劇情 →", _story_post, Color("2f6f5a")])
+			btns.append(["再玩一次", _restart, Color("3a2f5a")])
+		else:
+			btns.insert(0, ["再試一次", _restart, Color("2f6f5a")])
+		btns.append(["回到章節", func(): _leave("chapters")])
+	else:
+		btns.append(["再玩一次", _restart, Color("2f6f5a")])
+		btns.append(["回到標題", _to_title])
+	_panel(title, [
 		"分數 %d%s" % [world.score, "  ★ 新紀錄！" if world.new_best else "  （最佳 %d）" % world.best_score],
-		"時間 %d:%02d · 淨化 %d 隻 · 第 %d / %d 波" % [t / 60, t % 60, world.kills, world.wave + 1, world.WAVES.size()],
+		"時間 %d:%02d · 淨化 %d 隻 · 第 %d / %d 波" % [t / 60, t % 60, world.kills, world.wave + 1, world.waves.size()],
 		"完美斬擊 %d · 完美閃避 %d · 擦身而過 %d · 最高連斬 %d" % [world.perfect_strikes, world.perfects, world.near_misses, world.best_combo],
 		("夢紋：" + "、".join(have)) if not have.is_empty() else "這局沒有取得夢紋",
 		"夢晶 +%d（共 %d）· 用夢晶永久強化：" % [world.crystals_run, DreamWorld.crystals()],
@@ -493,7 +506,17 @@ func _buy(id: String) -> void:
 func _restart() -> void:
 	Engine.time_scale = 1.0
 	if Game.main != null:
-		Game.main.show_screen("proto3d", {})
+		Game.main.show_screen("proto3d", {"chapter": world.chapter, "hero": world.hero})
+
+func _story_post() -> void:
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.main.show_screen("story", {"chapter": world.chapter, "part": "post", "hero": world.hero})
+
+func _leave(where: String) -> void:
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.main.show_screen(where, {})
 
 func _to_title() -> void:
 	Engine.time_scale = 1.0

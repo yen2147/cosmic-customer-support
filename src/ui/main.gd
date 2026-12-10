@@ -5,6 +5,8 @@ const UI = preload("res://src/ui/ui.gd")
 const SCREENS := {
 	"title": "res://src/ui/screens/title_screen.gd",
 	"proto3d": "res://src/proto3d/proto3d_screen.gd",
+	"chapters": "res://src/ui/screens/chapters_screen.gd",
+	"story": "res://src/ui/screens/story_screen.gd",
 }
 
 var screen_layer: Control

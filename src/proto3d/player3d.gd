@@ -24,6 +24,7 @@ var hp := 100.0
 var hp_max := 100.0
 # multipliers set by sigils (perks3d.gd)
 var speed_k := 1.0
+var look := {}                 # hero colours: cape, scarf, hair
 var gas_cost_k := 1.0
 var gas_regen_k := 1.0
 var dash_cd_k := 1.0
@@ -80,11 +81,11 @@ func _build_model() -> void:
 	var navy := Kit.flat(Color(0.14, 0.17, 0.32), 0.0, 0.7)
 	var cloth := Kit.flat(Color(0.82, 0.78, 0.7), 0.0, 0.9)
 	var skin := Kit.flat(Color(0.98, 0.84, 0.72), 0.0, 0.6)
-	var hair := Kit.flat(Color(0.16, 0.1, 0.08), 0.0, 0.8)
+	var hair := Kit.flat(look.get("hair", Color(0.16, 0.1, 0.08)), 0.0, 0.8)
 	var leather := Kit.flat(Color(0.32, 0.2, 0.12), 0.0, 0.6)
 	var metal := Kit.flat(Color(0.72, 0.76, 0.82), 0.0, 0.25)
-	var scarf_m := Kit.flat(Color(0.75, 0.12, 0.16), 0.0, 0.8)
-	var cape_m := Kit.flat(Color(0.18, 0.36, 0.3), 0.0, 0.9)
+	var scarf_m := Kit.flat(look.get("scarf", Color(0.75, 0.12, 0.16)), 0.0, 0.8)
+	var cape_m := Kit.flat(look.get("cape", Color(0.18, 0.36, 0.3)), 0.0, 0.9)
 	cape_m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var gold := Kit.glow(Color(1.0, 0.82, 0.35), 1.4)
 	var add := func(mesh: Mesh, m: Material, pos: Vector3, parent: Node3D = null) -> MeshInstance3D:

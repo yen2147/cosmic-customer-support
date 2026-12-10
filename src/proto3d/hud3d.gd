@@ -18,7 +18,7 @@ func _process(_d: float) -> void:
 
 ## Every glyph the 3D HUD uses, drawn once (nearly invisible) at every size while loading,
 ## so no text has to be rasterized mid-fight.
-const WARM_GLYPHS := "·—…→★　、「」一上下不中之了亮以住你佳來個倒停傷價兇先光入再冷出分別到剩加動勾化半卻去反受可右向命回圈在城塔塵境墜外夜夢天太央失好始子學它守完定射對小就左巨已度建彈後得從復心必快恢慢我或手才打把抓拉拖按捏掙推換搖撞擊擋擦攻放敗教數斬新斷星是時暈暫曳更最會月望核桿標機次正永波海淨準滅滑熄燈牆版牠猛王玩現用畫白的看眠眩瞄砍破碎示移空第等範築紀紅絲綠綻縮繞繼續羊美羽者而背脫腳色著衝被裡襲要視角記評試護變讓趁足跟跪跳踝身轉近這速連過遠遲避邊重金錄錯鍵鎖鏡鐘閃開間關隨險隻雲露靠面頭頸題飛高鬧點鼠！（），：＝0123456789.%+-!m×x/：！？"
+const WARM_GLYPHS := "·–—…→★　、。《》「」一七三上下不且丟並中久之也了事二亮人什今仍他代以任份但位低住何作你佳使來保修個們倒候借值做停傳傷像價兇先光入內全兩公共其再冰冷凝出刀刃分切判別利到刺刻前剛剩劇力加動勾化匠十半卡即卻去又反叔取受口另只叫可台右同向吞吧吸呀告呼命和咦哄哥哪哭問喔嗎嗯器噬四回因圈國圍圓在地均城場塊塔塵境墜壞外多夜夠夢大天太央失她好妳妹姊始子孩學它守安完定害家密寒寫射對小就尺局岩岸川工左巧巨己已帶幫年度座延建式引弟弱張強彈影很後得從復循心必忘快恢恨恩息情想愧慢成我或所手才打找把抓拆拉拖拚拜拿指按捏掉排掙推換揹搖撐撞擁擇擊擋擔擦攔收改攻放效敗教敢散整數斬新斷方於日旦早明星是時晚晨晶暈暖暗暫暮曲曳更最會月有望束查核桿條標樣橘機檢欠次歌正此步每比民氣永汐決沉沒法波活流海消淨深清準溫滅滑滯滿漂為然照熄熱燈父牆片牠牲特犧狂猛獲王玩班現理環生用界留畫疚疾痛發白百的盡直盹省看眠眩眼睡瞄知矩砍破碎示秒秘移種穩空立章第等節範築籃紀紅紋累終結絲經綠綻緊縮總繞繼續罐罪羊美羽老者而耗耳聲聽肩背能脫腳臂自舊色著藏行衝衡被裡襲要見規視親覺角託記訴評試話該誌說誰調護變讓貪走起趁足跟跪路跳踝身較載輕輪轉辦近退這通速造連週進遍過道遠遲選避還邊那部都醒重量金針鈴鋒錄錯錶鍵鎖鏡鐘鐵長閃開間關附陌限陽隊隨險隻離雲震露靈靠面音響頂領頭頸題願風飛首骨高鬧魂麼黑默點鼠齒！（），：＝？"
 const WARM_SIZES := [13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 30, 36, 46, 52, 64]
 
 func _draw_warm() -> void:
@@ -37,6 +37,28 @@ func _draw_warm() -> void:
 	draw_rect(Rect2((S.x - bw) * 0.5, S.y * 0.5 + 24, bw * done, 8), Color(0.85, 0.8, 1.0))
 	var t := "夢境載入中…"
 	_txt(Vector2(0, S.y * 0.5), t, 30, Color(0.85, 0.8, 1.0), HORIZONTAL_ALIGNMENT_CENTER, S.x, 6)
+
+## Story chatter: who is talking and what they say, under the bars (top-left, out of the way).
+func _draw_radio(p: Vector2, w: float) -> void:
+	if world.radio_line.is_empty():
+		return
+	var cast: Dictionary = world.Story.CAST
+	var who: String = world.radio_line[0]
+	var text: String = world.radio_line[1]
+	var a := clampf(world.radio_t * 3.0, 0.0, 1.0)
+	var ts := _font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w - 58.0, 16)
+	var h := maxf(52.0, ts.y + 34.0)
+	draw_rect(Rect2(p, Vector2(w, h)), Color(0.05, 0.04, 0.1, 0.72 * a))
+	var col: Color = cast[who]["col"] if cast.has(who) else Color(0.8, 0.8, 0.9)
+	draw_rect(Rect2(p, Vector2(4, h)), Color(col, a))
+	var c := p + Vector2(26, 26)
+	draw_circle(c, 17.0, Color(col.darkened(0.55), a))
+	draw_arc(c, 17.0, 0, TAU, 28, Color(col, a), 2.0)
+	var nm: String = cast[who]["name"] if cast.has(who) else ""
+	_txt(c + Vector2(-17, 7), nm.substr(0, 1), 20, Color(1, 1, 1, a), HORIZONTAL_ALIGNMENT_CENTER, 34, 6)
+	_txt(p + Vector2(52, 20), nm, 15, Color(col, a), HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
+	draw_multiline_string_outline(_font, p + Vector2(52, 41), text, HORIZONTAL_ALIGNMENT_LEFT, w - 58.0, 16, -1, 6, Color(0, 0, 0, 0.7 * a))
+	draw_multiline_string(_font, p + Vector2(52, 41), text, HORIZONTAL_ALIGNMENT_LEFT, w - 58.0, 16, -1, Color(1, 1, 1, a))
 
 func _txt(p: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 6) -> void:
 	if outline > 0:
@@ -101,7 +123,15 @@ func _draw() -> void:
 	var tw := minf(220.0, S.x * 0.3)
 	var narrow := safe_l + bw + 12.0 > (S.x - tw) * 0.5
 	var wy := safe_t + (60.0 if narrow else 0.0)
-	_txt(Vector2(0, wy + 16), "第 %d / %d 波 · 巨夢 %d" % [world.wave + 1, world.WAVES.size(), giants], 18, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	# portrait: below the wave title, tower bar and boss bar; landscape: under the left bars
+	var boss_up := false
+	for g in world.alive_giants():
+		boss_up = boss_up or g.is_boss()
+	if narrow:
+		_draw_radio(Vector2(safe_l, wy + (190.0 if boss_up else 64.0)), S.x - safe_l * 2.0)
+	else:
+		_draw_radio(Vector2(safe_l, safe_t + 84), minf(430.0, S.x * 0.32))
+	_txt(Vector2(0, wy + 16), "第 %d / %d 波 · 巨夢 %d" % [world.wave + 1, world.waves.size(), giants], 18, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	var tcol := Color(1.0, 0.82, 0.45) if world.warn_t <= 0.0 or int(Time.get_ticks_msec() / 150) % 2 == 0 else Color(1, 0.3, 0.3)
 	_bar(Vector2((S.x - tw) * 0.5, wy + 24), tw, 16, world.tower_hp / 100.0, tcol, "夢燈塔")
 	if world.warn_t > 0.0:

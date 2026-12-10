@@ -21,6 +21,10 @@ func _initialize() -> void:
 		skill = float(OS.get_environment("P3_SKILL"))
 	seed(int(OS.get_environment("P3_SEED")) if OS.get_environment("P3_SEED") != "" else 1)
 	w = DreamWorld.new()
+	if OS.get_environment("P3_CHAPTER") != "":
+		w.chapter = int(OS.get_environment("P3_CHAPTER"))
+	if OS.get_environment("P3_HERO") != "":
+		w.hero = OS.get_environment("P3_HERO")
 	root.add_child(w)
 
 func _process(_delta: float) -> bool:
@@ -173,12 +177,13 @@ func _report() -> void:
 		var lv := 0
 		for k in w.perks.keys():
 			lv += int(w.perks[k])
-		if lv != w.WAVES.size() - 1:
+		if lv != w.waves.size() - 1:
 			fails.append("one sigil per cleared wave (got %d)" % lv)
 		var bm := 0
 		for k in w.boss_moves.keys():
 			bm += int(w.boss_moves[k])
-		if bm < 2:
+		var has_boss := str(w.waves).contains("king")
+		if has_boss and bm < 2:
 			fails.append("boss fight too short (%d moves)" % bm)
 	if skill <= 0.0 and w.phase == "won":
 		fails.append("hold-only bot should not win (no skill needed)")
