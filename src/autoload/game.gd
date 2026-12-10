@@ -1,7 +1,7 @@
 extends Node
 ## Game: settings (volume, scale, fullscreen) and the root screen reference.
 
-const VERSION := "1.0.2"
+const VERSION := "1.1.0"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}
@@ -12,7 +12,7 @@ func _ready() -> void:
 	DisplayServer.window_set_title("夢境守望者：巨夢來襲 · Dream Warden")
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("document.title = '夢境守望者：巨夢來襲 · Dream Warden'", true)
-	settings = {"master": 0.8, "music": 0.8, "sfx": 0.85, "mute": false, "ui_scale": 1.0, "fullscreen": false}
+	settings = {"master": 0.8, "music": 0.8, "sfx": 0.85, "mute": false, "ui_scale": 1.0, "fullscreen": false, "quality": "auto"}
 	var s := _read_json(SETTINGS_PATH)
 	for k in s.keys():
 		settings[k] = s[k]

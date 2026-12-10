@@ -59,6 +59,16 @@ var lock_core = null
 var hint := ""
 var running := true
 var low_quality := false
+var moon_light: DirectionalLight3D
+
+## Live quality switch (the screen's quality tiers call this).
+func set_quality(shadows: bool, glow: bool) -> void:
+	low_quality = not glow
+	if moon_light != null:
+		moon_light.shadow_enabled = shadows
+	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if we != null:
+		we.environment.glow_enabled = glow
 var score := 0
 var rank := ""
 var best_score := 0
@@ -272,11 +282,15 @@ func _build_environment() -> void:
 	we.environment = env
 	add_child(we)
 	var moon := DirectionalLight3D.new()
+	moon_light = moon
 	moon.light_color = Color(0.85, 0.88, 1.0)
 	moon.light_energy = 1.15
 	moon.shadow_enabled = not low_quality
-	moon.directional_shadow_max_distance = 140.0
-	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_max_distance = 160.0
+	# two cascades: crisp shadows near the player, still covering the city further out
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	moon.directional_shadow_split_1 = 0.22
+	moon.directional_shadow_blend_splits = true
 	moon.shadow_blur = 1.5
 	add_child(moon)
 	moon.look_at_from_position(Vector3(-0.45, 0.42, -0.78) * 100.0, Vector3.ZERO, Vector3.UP)

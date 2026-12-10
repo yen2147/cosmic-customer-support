@@ -81,6 +81,20 @@ func _build() -> void:
 			b.add_theme_color_override("font_color", UI.C_ACCENT)
 		sc_row.add_child(b)
 	vb.add_child(sc_row)
+	var q_row := HBoxContainer.new()
+	q_row.add_child(UI.label("畫質", 20))
+	q_row.add_child(UI.expand_spacer())
+	for q in [["auto", "自動"], ["high", "高"], ["mid", "中"], ["low", "低"]]:
+		var qid: String = q[0]
+		var qb := UI.button(q[1], func():
+			Game.settings["quality"] = qid
+			Game.save_settings()
+			_build.call_deferred(), 18)
+		if str(s.get("quality", "auto")) == qid:
+			qb.add_theme_color_override("font_color", UI.C_ACCENT)
+		q_row.add_child(qb)
+	vb.add_child(q_row)
+	vb.add_child(UI.label("自動：從高畫質開始，太卡才調低", 14, UI.C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	vb.add_child(UI.spacer(6))
 	vb.add_child(UI.button("返回", func(): queue_free(), 24, Color("2f6f5a")))
 	if Platform.is_desktop and not Platform.is_web:

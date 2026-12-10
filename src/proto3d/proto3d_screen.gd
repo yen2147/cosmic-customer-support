@@ -12,7 +12,6 @@ const TOUCH_SENS := 0.0065
 var params: Dictionary = {}
 var world
 var hud
-var container: SubViewportContainer
 var viewport: SubViewport
 var overlay: Control = null
 var captured := false
@@ -31,7 +30,9 @@ var low_quality := false
 var _lock_init := false
 var _fps_t := 0.0
 var _fps_frames := 0
-var _base_shrink := 1
+var view: TextureRect
+var tier := 0                 # 0 high, 1 mid, 2 low
+var _q_mode := "auto"         # auto | high | mid | low (settings)
 var _q_grace := 2.0
 var _q_good := 0
 var _q_ups := 0
@@ -44,28 +45,31 @@ func _ready() -> void:
 	var au = get_node_or_null("/root/Audio")
 	if au != null:
 		au.music("battle")
-	container = SubViewportContainer.new()
-	container.stretch = true
-	low_quality = Platform.is_mobile or touch_mode
-	# phones: render 3D at half resolution (upscaled smoothly); auto-drops further if slow
-	_base_shrink = 2 if low_quality else 1
-	container.stretch_shrink = _base_shrink
-	if low_quality:
-		Engine.max_fps = 60
-	container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI.full_rect(container)
-	add_child(container)
+	low_quality = Platform.is_mobile or touch_mode   # phone budget (pixel cap, MSAA, particles)
+	# The 3D view renders into an offscreen viewport sized to the screen's REAL pixels
+	# (capped per quality tier), then is shown full-screen. Sizing it in logical UI units
+	# made phones render at a quarter of their resolution.
+	view = TextureRect.new()
+	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	view.stretch_mode = TextureRect.STRETCH_SCALE
+	view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UI.full_rect(view)
+	add_child(view)
 	viewport = SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.handle_input_locally = false
 	viewport.audio_listener_enable_3d = true
-	if not Platform.is_mobile:
-		viewport.msaa_3d = Viewport.MSAA_2X
-	container.add_child(viewport)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(viewport)
+	view.texture = viewport.get_texture()
+	if low_quality:
+		Engine.max_fps = 60
 	world = DreamWorld.new()
 	world.low_quality = low_quality
 	viewport.add_child(world)
+	_q_mode = str(Game.settings.get("quality", "auto"))
+	_set_tier({"high": 0, "mid": 1, "low": 2}.get(_q_mode, 0))
 	hud = Hud3D.new()
 	hud.world = world
 	hud.screen = self
@@ -86,6 +90,7 @@ func rebuild() -> void:
 	_on_resized()
 
 func _on_resized() -> void:
+	_size_viewport()
 	if world != null and world.camera != null:
 		world.camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
 
@@ -389,7 +394,37 @@ func _resume() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 ## Watches real frame rate for the first ~20 s and lowers the 3D resolution if it is slow.
+## Quality tiers. Pixel caps keep phones (3x screens) from rendering 3+ megapixels.
+## [max megapixels desktop, max megapixels phone, MSAA desktop, MSAA phone, shadows, glow]
+const TIERS := [
+	[4.2, 2.2, Viewport.MSAA_4X, Viewport.MSAA_2X, true, true],
+	[2.0, 1.2, Viewport.MSAA_2X, Viewport.MSAA_DISABLED, true, true],
+	[0.9, 0.55, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, false, false],
+]
+
+func _set_tier(t: int) -> void:
+	tier = clampi(t, 0, TIERS.size() - 1)
+	var row: Array = TIERS[tier]
+	viewport.msaa_3d = row[3] if low_quality else row[2]
+	world.set_quality(row[4], row[5])
+	_size_viewport()
+
+func _size_viewport() -> void:
+	if viewport == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var phys := size * get_viewport().get_final_transform().get_scale().x
+	var cap: float = float(TIERS[tier][1 if low_quality else 0]) * 1e6
+	var k := minf(1.0, sqrt(cap / maxf(1.0, phys.x * phys.y)))
+	viewport.size = Vector2i(maxi(64, int(phys.x * k)), maxi(64, int(phys.y * k)))
+
 func _auto_quality() -> void:
+	var want := str(Game.settings.get("quality", "auto"))
+	if want != _q_mode:
+		_q_mode = want
+		_q_ups = 0
+		_set_tier({"high": 0, "mid": 1, "low": 2}.get(_q_mode, 0))
+	if _q_mode != "auto":
+		return
 	# Measure only real gameplay: not the loading screen, not the first seconds after it,
 	# and not one-off stalls (those are hitches, not a slow device). A drop is undone if the
 	# device turns out to be fast enough, so one bad moment cannot lower quality for good.
@@ -410,27 +445,19 @@ func _auto_quality() -> void:
 	var fps := _fps_frames / _fps_t
 	_fps_t = 0.0
 	_fps_frames = 0
-	if fps < 40.0 and container.stretch_shrink < _base_shrink + 1:
-		container.stretch_shrink += 1
+	if fps < 40.0 and tier < TIERS.size() - 1:
+		_set_tier(tier + 1)
 		_q_good = 0
-		_set_glow(false)
-	elif fps >= 57.0 and container.stretch_shrink > _base_shrink:
+		_q_grace = 1.0
+	elif fps >= 57.0 and tier > 0:
 		_q_good += 1
 		if _q_good >= 2:
-			container.stretch_shrink -= 1
+			_set_tier(tier - 1)
 			_q_ups += 1
 			_q_good = 0
 			_q_grace = 2.0
-			if container.stretch_shrink == 1:
-				_set_glow(true)
 	else:
 		_q_good = 0
-
-func _set_glow(on: bool) -> void:
-	world.low_quality = not on
-	var we: Node = world.get_node_or_null("WorldEnvironment")
-	if we != null:
-		(we as WorldEnvironment).environment.glow_enabled = on
 
 func _show_end() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
