@@ -214,6 +214,21 @@ static func vcol_mat() -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
+static var _glow_cache := {}
+
+static func flat_shared(col: Color, emit: float = 0.0, rough: float = 0.8) -> StandardMaterial3D:
+	var key := "f%s|%s|%s" % [col.to_html(), emit, rough]
+	if not _glow_cache.has(key):
+		_glow_cache[key] = flat(col, emit, rough)
+	return _glow_cache[key]
+
+## Shared unshaded glow material (never modify the result: it is reused).
+static func glow_shared(col: Color, energy: float = 3.0) -> StandardMaterial3D:
+	var key := "%s|%s" % [col.to_html(), energy]
+	if not _glow_cache.has(key):
+		_glow_cache[key] = glow(col, energy)
+	return _glow_cache[key]
+
 static func glow(col: Color, energy: float = 3.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

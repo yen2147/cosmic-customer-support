@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the full automated test suite headless. Fails on any failed check OR any script error.
 cd "$(dirname "$0")/.."
-out=$(godot --headless --path . -s res://tests/run_tests.gd 2>&1)
+out=$(godot --headless --path . -s res://tests/unit3d.gd 2>&1)
 code=$?
 echo "$out" | grep -v "main.tscn\|resource_format_text\|resource_loader"
 if echo "$out" | grep -q "SCRIPT ERROR"; then echo "!! script errors detected"; exit 1; fi
@@ -21,4 +21,8 @@ echo "$demo" | grep "^DEMO"
 echo "$demo" | grep -q "SCRIPT ERROR\|DEMO FAIL" && { echo "!! demo did not show every step"; exit 1; }
 echo "$p3" | grep "^P3"
 if echo "$p3" | grep -q "SCRIPT ERROR"; then echo "!! 3D script errors detected"; exit 1; fi
-exit $p3code
+[ $p3code -ne 0 ] && exit $p3code
+ui=$(godot --headless --path . -s res://tests/ui_smoke.gd 2>&1)
+echo "$ui" | grep "^UI SMOKE\|^FONT"
+echo "$ui" | grep -q "SCRIPT ERROR\|UI SMOKE FAIL" && { echo "!! UI smoke failed"; exit 1; }
+exit 0

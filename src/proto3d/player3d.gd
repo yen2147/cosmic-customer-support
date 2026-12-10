@@ -21,6 +21,12 @@ const GAS_REGEN := 6.0
 const HOOK_RANGE := 90.0
 
 var hp := 100.0
+var hp_max := 100.0
+# multipliers set by sigils (perks3d.gd)
+var speed_k := 1.0
+var gas_cost_k := 1.0
+var gas_regen_k := 1.0
+var dash_cd_k := 1.0
 var gas := 100.0
 var hooked := false
 var anchor := Vector3.ZERO
@@ -238,7 +244,7 @@ func can_dash() -> bool:
 
 func dash(dir: Vector3) -> void:
 	gas = maxf(0.0, gas - DASH_COST)
-	dash_cd = 0.8
+	dash_cd = 0.8 * dash_cd_k
 	invuln = maxf(invuln, 0.5)
 	since_dash = 0.0
 	velocity += dir.normalized() * DASH_V
@@ -282,7 +288,7 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 		velocity.y -= GRAVITY * dt
 		if want_gas and gas > 0.0:
 			boosting = true
-			gas -= GAS_COST * dt
+			gas -= GAS_COST * gas_cost_k * dt
 			velocity += dir * PULL_GAS * dt
 			rope_len = maxf(2.0, rope_len - REEL_GAS * dt)
 		else:
@@ -318,21 +324,21 @@ func step(dt: float, inp: Dictionary, cam_basis: Basis) -> void:
 		velocity.z = hv.z
 		if want_gas:
 			velocity.y = JUMP
-		gas = minf(100.0, gas + GAS_REGEN * 2.0 * dt)
+		gas = minf(100.0, gas + GAS_REGEN * gas_regen_k * 2.0 * dt)
 	else:
 		velocity.y -= GRAVITY * dt
 		velocity += wish * AIR_STEER * dt
 		if want_gas and gas > 0.0:
 			boosting = true
-			gas -= GAS_COST * dt
+			gas -= GAS_COST * gas_cost_k * dt
 			var thrust := -cam_basis.z
 			velocity += (thrust * 0.75 + Vector3.UP * 0.35).normalized() * GAS_THRUST * dt
 	if not boosting:
-		gas = minf(100.0, gas + GAS_REGEN * dt)
+		gas = minf(100.0, gas + GAS_REGEN * gas_regen_k * dt)
 	gas = maxf(gas, 0.0)
 	velocity *= 1.0 - 0.04 * dt
-	if velocity.length() > MAX_SPEED:
-		velocity = velocity.normalized() * MAX_SPEED
+	if velocity.length() > MAX_SPEED * speed_k:
+		velocity = velocity.normalized() * MAX_SPEED * speed_k
 	var pre := velocity
 	move_and_slide()
 	for i in get_slide_collision_count():

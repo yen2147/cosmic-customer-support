@@ -46,6 +46,16 @@ var danger_mat: ShaderMaterial
 var zone_back: MeshInstance3D
 var zone_front: MeshInstance3D
 var beam: MeshInstance3D
+var kneel_max := 3.4
+# boss (永夜之王) only
+var spikes_t := 0.0          # back spikes up: the nape can't be struck
+var spikes_cd := 5.0
+var spikes: Node3D
+var leap_from := Vector3.ZERO
+var leap_to := Vector3.ZERO
+var rock: MeshInstance3D
+var track_until := 0.3
+var arm_broken := {}
 var exposed := false         # back of the neck is open to you right now (behind it, or kneeling)
 
 var hips: Node3D
@@ -175,15 +185,15 @@ func _build() -> void:
 	brow.rotation.z = PI / 2.0
 	var nose := _part(head, _sphere(hr * 0.15), Vector3(0, hr * 0.02, -hr * 0.98))
 	nose.scale = Vector3(0.8, 1.3, 0.9)
-	var mouth_m := Kit.flat(Color(0.08, 0.02, 0.05), 0.0, 1.0)
+	var mouth_m := Kit.flat_shared(Color(0.08, 0.02, 0.05), 0.0, 1.0)
 	var mouth := _part(head, BoxMesh.new(), Vector3(0, -hr * 0.45, -hr * 0.8), mouth_m)
 	(mouth.mesh as BoxMesh).size = Vector3(hr * 0.95, hr * 0.16, hr * 0.12)
-	var tooth_m := Kit.flat(Color(0.95, 0.9, 0.82), 0.0, 0.5)
+	var tooth_m := Kit.flat_shared(Color(0.95, 0.9, 0.82), 0.0, 0.5)
 	for ti in 8:
 		var tooth := _part(head, BoxMesh.new(), Vector3((ti - 3.5) * hr * 0.11, -hr * 0.42, -hr * 0.85), tooth_m)
 		(tooth.mesh as BoxMesh).size = Vector3(hr * 0.09, hr * 0.11, hr * 0.05)
-	var eye_m := Kit.glow(info["eye"], 3.0)
-	var socket_m := Kit.flat(Color(0.05, 0.02, 0.06), 0.0, 1.0)
+	var eye_m := Kit.glow_shared(info["eye"], 3.0)
+	var socket_m := Kit.flat_shared(Color(0.05, 0.02, 0.06), 0.0, 1.0)
 	for side in [-1, 1]:
 		_part(head, _sphere(hr * 0.22), Vector3(side * hr * 0.38, hr * 0.13, -hr * 0.8), socket_m)
 		_part(head, _sphere(hr * 0.13), Vector3(side * hr * 0.38, hr * 0.13, -hr * 0.92), eye_m)
@@ -201,17 +211,17 @@ func _build() -> void:
 				var horn := _part(head, _capsule(hr * 0.22, hr * 1.2), Vector3(side * hr * 0.9, hr * 0.5, 0), wool)
 				horn.rotation = Vector3(0.4, 0, side * 0.9)
 		"clock":
-			var brass := Kit.flat(Color(0.8, 0.6, 0.25), 0.4, 0.4)
+			var brass := Kit.flat_shared(Color(0.8, 0.6, 0.25), 0.4, 0.4)
 			for side in [-1, 1]:
 				_part(head, _sphere(hr * 0.45), Vector3(side * hr * 0.75, hr * 0.95, 0), brass)
-			var face := _part(torso, CylinderMesh.new(), Vector3(0, torso_h * 0.55, -H * 0.11), Kit.glow(Color(0.95, 0.9, 0.7), 1.2))
+			var face := _part(torso, CylinderMesh.new(), Vector3(0, torso_h * 0.55, -H * 0.11), Kit.glow_shared(Color(0.95, 0.9, 0.7), 1.2))
 			var cm: CylinderMesh = face.mesh
 			cm.top_radius = H * 0.09
 			cm.bottom_radius = H * 0.09
 			cm.height = H * 0.01
 			face.rotation = Vector3(PI / 2, 0, 0)
 		"king":
-			var gold := Kit.glow(Color(1.0, 0.8, 0.35), 1.6)
+			var gold := Kit.glow_shared(Color(1.0, 0.8, 0.35), 1.6)
 			for i in 7:
 				var a := TAU * i / 7.0
 				var cmesh := CylinderMesh.new()
@@ -226,7 +236,7 @@ func _build() -> void:
 			cape.rotation = Vector3(-0.15, 0, 0)
 	# weak points (cores) on the back
 	var star := Kit.star_mesh(H * 0.045, H * 0.012)
-	var core_m := Kit.glow(Color(1.0, 0.82, 0.3), 3.5)
+	var core_m := Kit.glow_shared(Color(1.0, 0.82, 0.3), 3.5)
 	var spots := [[head, Vector3(0, -hr * 0.55, hr * 0.95), 1]]
 	if kind == "king":
 		spots = [[arm_l, Vector3(0, H * 0.02, H * 0.06), 0], [arm_r, Vector3(0, H * 0.02, H * 0.06), 0], [head, Vector3(0, -hr * 0.55, hr * 0.95), 1]]
@@ -237,8 +247,12 @@ func _build() -> void:
 		cn.position = s[1]
 		(s[0] as Node3D).add_child(cn)
 		var hp := int(info["hp"]) if s[2] == 1 or kind != "king" else 120
+		if kind == "king":
+			hp = 330 if s[2] == 1 else 170
 		cores.append({"node": cn, "hp": hp, "max": hp, "alive": true, "order": int(s[2])})
 	_merge_parts()
+	if kind == "king":
+		_build_spikes()
 	# hook / aim collider
 	body = StaticBody3D.new()
 	body.collision_layer = 2
@@ -275,17 +289,85 @@ func _build() -> void:
 	bm.cap_top = false
 	bm.cap_bottom = false
 	beam.mesh = bm
-	var beam_m := StandardMaterial3D.new()
-	beam_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	beam_m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	beam_m.albedo_color = Color(1.0, 0.8, 0.3, 0.55)
-	beam.material_override = beam_m
+	if _beam_m == null:
+		_beam_m = StandardMaterial3D.new()
+		_beam_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_beam_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_beam_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_beam_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_beam_m.albedo_color = Color(1.0, 0.8, 0.3, 0.9)
+	beam.material_override = _beam_m
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.top_level = true
 	beam.visible = false
 	add_child(beam)
+
+static var _beam_m: StandardMaterial3D
+static var _fan_mats := {}
+
+static func _fan_mat(col: Color) -> StandardMaterial3D:
+	var key := col.to_html()
+	if not _fan_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.albedo_color = col
+		_fan_mats[key] = m
+	return _fan_mats[key]
+
+func _build_spikes() -> void:
+	spikes = Node3D.new()
+	torso.add_child(spikes)
+	spikes.position = Vector3(0, H * 0.2, H * 0.1)
+	var sm := Kit.glow_shared(Color(1.0, 0.25, 0.3), 2.2)
+	var st := SurfaceTool.new()
+	for i in 7:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = H * 0.022
+		cm.height = H * 0.16
+		cm.radial_segments = 5
+		cm.rings = 1
+		var row := i % 2
+		var t := Transform3D(Basis(Vector3.RIGHT, PI / 2.0 - 0.35), Vector3((i - 3) * H * 0.04, (row - 0.5) * H * 0.1 + abs(i - 3) * -H * 0.015, H * 0.04))
+		st.append_from(cm, 0, t)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = sm
+	spikes.add_child(mi)
+	spikes.scale = Vector3.ONE * 0.05
+	spikes.visible = false
+
+func _boss_tick(dt: float) -> void:
+	if spikes == null:
+		return
+	if state == "kneel" or state == "dead":
+		spikes_t = 0.0
+	else:
+		spikes_cd -= dt
+		if spikes_cd <= 0.0:
+			spikes_cd = randf_range(9.0, 12.0)
+			spikes_t = 3.2
+	spikes_t = maxf(0.0, spikes_t - dt)
+	var want := 1.0 if spikes_t > 0.0 else 0.05
+	var sc := lerpf(spikes.scale.x, want, 1.0 - exp(-10.0 * dt))
+	spikes.scale = Vector3.ONE * sc
+	spikes.visible = sc > 0.08
+
+func spikes_up() -> bool:
+	return spikes_t > 0.0 and state != "kneel"
+
+## Leap target: a point on this giant's own avenue near the player (so it never lands in a building).
+func _leap_target(p: Vector3) -> Vector3:
+	var here := Vector2(global_position.x, global_position.z)
+	var dir := here.normalized() if here.length() > 1.0 else Vector2(0, -1)
+	var t := clampf(Vector2(p.x, p.z).dot(dir), 30.0, here.length())
+	var tgt := dir * t
+	if here.distance_to(tgt) > 45.0:
+		tgt = here + (tgt - here).normalized() * 45.0
+	return Vector3(tgt.x, 0.0, tgt.y)
 
 func engage_r() -> float:
 	return H * 0.9 + 14.0
@@ -315,14 +397,7 @@ func _fan(a0: float, a1: float, r1: float, col: Color) -> MeshInstance3D:
 			st.set_color(ca); st.add_vertex(d1 * ra)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.albedo_color = col
-	m.no_depth_test = false
-	mi.material_override = m
+	mi.material_override = _fan_mat(col)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0, 0.12, 0)
 	mi.visible = false
@@ -347,11 +422,10 @@ func _zone_tick(dt: float) -> void:
 	if near:
 		var a := clampf(1.0 - (hd - engage_r()) / 45.0, 0.25, 1.0)
 		var kneel := state == "kneel"
-		var fm: StandardMaterial3D = zone_front.material_override
-		fm.albedo_color = (Color(0.35, 1.0, 0.5) if kneel else Color(1.0, 0.3, 0.3)) * Color(1, 1, 1, a)
-		var bm: StandardMaterial3D = zone_back.material_override
+		zone_front.material_override = _fan_mat(Color(0.35, 1.0, 0.5) if kneel else Color(1.0, 0.3, 0.3))
+		zone_front.transparency = 1.0 - a
 		var pulse := 1.0 + (0.35 * sin(Time.get_ticks_msec() * 0.012) if exposed else 0.0)
-		bm.albedo_color = Color(0.35, 1.0, 0.5, a * pulse)
+		zone_back.transparency = clampf(1.0 - a * pulse, 0.0, 1.0)
 	var engaged: bool = world.player_alive() and hd < engage_r() + 6.0
 	exposed = not dead and (state == "kneel" or (engaged and is_behind(p)))
 	var nc = nape_core() if not dead else null
@@ -359,8 +433,7 @@ func _zone_tick(dt: float) -> void:
 	if beam.visible:
 		var cp := core_pos(nc)
 		beam.global_position = cp + Vector3(0, 35.0, 0)
-		var bmm: StandardMaterial3D = beam.material_override
-		bmm.albedo_color.a = (0.7 if state == "kneel" else 0.45) + 0.15 * sin(Time.get_ticks_msec() * 0.015)
+		beam.transparency = 1.0 - ((0.75 if state == "kneel" else 0.5) + 0.15 * sin(Time.get_ticks_msec() * 0.015))
 	for c in cores:
 		if c["alive"]:
 			var big := 1.0
@@ -434,9 +507,17 @@ func hit_core(c: Dictionary, dmg: int) -> String:
 		return "kill"
 	if state == "windup":
 		_cancel_attack()
+	var par: Node = (c["node"] as Node3D).get_parent()
+	if par == arm_l or par == arm_r:
+		arm_broken[par] = true
 	state = "stun"
 	st_t = 1.2
-	return "core"
+	if is_boss():
+		# losing an arm makes it furious: short stagger, then it strikes back at once
+		st_t = 0.6
+		attack_cd = 0.0
+		spikes_cd = minf(spikes_cd, 1.5)
+	return "arm" if (par == arm_l or par == arm_r) else "core"
 
 func stun(t: float) -> void:
 	if state == "dead":
@@ -447,6 +528,11 @@ func stun(t: float) -> void:
 
 func _cancel_attack() -> void:
 	danger.visible = false
+	if rock != null:
+		rock.queue_free()
+		rock = null
+	if attack_kind == "leap" and state == "windup":
+		global_position.y = 0.0
 
 func _die() -> void:
 	state = "dead"
@@ -459,6 +545,7 @@ func danger_left() -> float:
 
 func tick(dt: float) -> void:
 	_zone_tick(dt)
+	_boss_tick(dt)
 	flash = maxf(0.0, flash - dt * 4.0)
 	mat.set_shader_parameter("flash", flash * 0.3)
 	for c in cores:
@@ -494,6 +581,8 @@ func tick(dt: float) -> void:
 				guard_cd = randf_range(5.0, 8.0)
 			elif engaged and attack_cd <= 0.0 and hd < H * 0.8 + 8.0:
 				_start_attack(p)
+			elif is_boss() and attack_cd <= 0.0 and world.player_alive() and hd < 80.0:
+				_start_attack(p)
 			elif engaged:
 				# fighting stance: stop and turn to keep the weak point away from you
 				state = "walk"
@@ -518,7 +607,7 @@ func tick(dt: float) -> void:
 					world.on_tower_hit(self, int(info["tower"]))
 		"windup":
 			st_t -= dt
-			if (attack_kind == "grab" and st_t > 0.28) or (track_target and st_t > 0.3):
+			if (attack_kind == "grab" and st_t > 0.28) or (track_target and st_t > track_until):
 				target_point = target_point.lerp(p + Vector3(0, 0.9, 0), 1.0 - exp(-6.0 * dt))
 				danger.global_position = target_point
 			var dir := Vector3(target_point.x - global_position.x, 0, target_point.z - global_position.z)
@@ -526,7 +615,20 @@ func tick(dt: float) -> void:
 				_face(dir.normalized(), dt, float(info["turn"]) * 0.7)
 			var fill := 1.0 - st_t / cur_windup
 			danger_mat.set_shader_parameter("fill", fill)
+			if attack_kind == "leap" and st_t < 0.7:
+				var k := clampf(1.0 - st_t / 0.7, 0.0, 1.0)
+				var pos := leap_from.lerp(leap_to, k)
+				pos.y = sin(k * PI) * H * 0.45
+				global_position = pos
+			if attack_kind == "throw":
+				_rock_tick()
 			if st_t <= 0.0:
+				if attack_kind == "leap":
+					global_position = leap_to
+					world.on_boss_land(self)
+				if rock != null:
+					rock.queue_free()
+					rock = null
 				state = "strike"
 				st_t = 0.25
 				world.on_giant_strike(self, target_point, danger_r, int(info["dmg"]), attack_kind)
@@ -584,14 +686,57 @@ func _start_attack(p: Vector3) -> void:
 	state = "windup"
 	cur_windup = float(info["windup"]) * windup_k
 	st_t = cur_windup
-	attack_cd = randf_range(2.2, 3.4) * (0.8 if kind == "clock" else 1.0)
+	attack_cd = randf_range(2.2, 3.4) * (0.8 if kind == "clock" else (0.65 if kind == "king" else 1.0))
 	danger_mat.set_shader_parameter("col", Color(1.0, 0.15, 0.2))
 	var low: bool = p.y < 6.0
 	var to_p := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
 	var front: float = -global_basis.z.dot(to_p.normalized())
 	var forced := force_kind
 	force_kind = ""
-	if forced == "" and front > 0.35 and to_p.length() < H * 0.6 + 7.0 and randf() < 0.55:
+	track_until = 0.3
+	var boss_pick := ""
+	if forced == "" and is_boss():
+		var far := to_p.length() > H * 0.8 + 8.0
+		var r := randf()
+		if far:
+			boss_pick = "leap" if r < 0.45 else "throw"
+		elif r < 0.25:
+			boss_pick = "leap"
+	if boss_pick == "leap":
+		attack_kind = "leap"
+		cur_windup = 1.5 * windup_k
+		st_t = cur_windup
+		attack_cd = randf_range(3.0, 4.0)
+		leap_from = global_position
+		leap_to = _leap_target(p)
+		target_point = leap_to
+		danger_r = 14.0
+		var lm := CylinderMesh.new()
+		lm.top_radius = danger_r
+		lm.bottom_radius = danger_r
+		lm.height = 5.0
+		lm.radial_segments = 32
+		danger.mesh = lm
+		danger.global_position = target_point + Vector3(0, 2.5, 0)
+		danger_mat.set_shader_parameter("col", Color(1.0, 0.35, 0.1))
+	elif boss_pick == "throw":
+		attack_kind = "throw"
+		cur_windup = 1.4 * windup_k
+		st_t = cur_windup
+		attack_cd = randf_range(2.6, 3.4)
+		track_target = true
+		track_until = 0.6
+		target_point = p + Vector3(0, 0.9, 0)
+		danger_r = 6.0
+		var tm := SphereMesh.new()
+		tm.radius = danger_r
+		tm.height = danger_r * 2.0
+		tm.radial_segments = 20
+		tm.rings = 10
+		danger.mesh = tm
+		danger.global_position = target_point
+		strike_arm = _free_arm(arm_r)
+	elif forced == "" and front > 0.35 and to_p.length() < H * 0.6 + 7.0 and randf() < 0.55:
 		attack_kind = "grab"
 		cur_windup = maxf(0.6, cur_windup * 0.8)
 		st_t = cur_windup
@@ -606,7 +751,7 @@ func _start_attack(p: Vector3) -> void:
 		danger.global_position = target_point
 		danger_mat.set_shader_parameter("col", Color(1.0, 0.55, 0.1))
 		var lp := to_local(target_point)
-		strike_arm = arm_r if lp.x >= 0.0 else arm_l
+		strike_arm = _free_arm(arm_r if lp.x >= 0.0 else arm_l)
 	elif forced == "" and kind == "king" and low and randf() < 0.6:
 		attack_kind = "stomp"
 		target_point = Vector3(global_position.x, 0.0, global_position.z)
@@ -632,9 +777,36 @@ func _start_attack(p: Vector3) -> void:
 		danger.mesh = sm
 		danger.global_position = target_point
 		var local := to_local(target_point)
-		strike_arm = arm_r if local.x >= 0.0 else arm_l
+		strike_arm = _free_arm(arm_r if local.x >= 0.0 else arm_l)
 	danger.visible = true
 	danger_mat.set_shader_parameter("fill", 0.0)
+	if is_boss():
+		world.boss_moves[attack_kind] = int(world.boss_moves.get(attack_kind, 0)) + 1
+
+func _free_arm(a: Node3D) -> Node3D:
+	if arm_broken.get(a, false):
+		return arm_l if a == arm_r else arm_r
+	return a
+
+## A chunk of rubble that leaves the hand 0.55 s before impact and lands on the danger mark.
+func _rock_tick() -> void:
+	if st_t > 0.55:
+		return
+	if rock == null:
+		rock = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(3.2, 2.4, 2.8)
+		rock.mesh = bm
+		rock.material_override = Kit.flat_shared(Color(0.5, 0.45, 0.5), 0.0, 0.9)
+		rock.top_level = true
+		add_child(rock)
+		rock.set_meta("from", hand_pos())
+	var k := clampf(1.0 - st_t / 0.55, 0.0, 1.0)
+	var from: Vector3 = rock.get_meta("from")
+	var pos := from.lerp(target_point, k)
+	pos.y += sin(k * PI) * 8.0
+	rock.global_position = pos
+	rock.rotation = Vector3(k * 7.0, k * 5.0, 0)
 
 ## Turns at a capped angular speed (rad/s), so a fast enough flier can get around behind.
 func _face(dir: Vector3, dt: float, rate: float = 1.5) -> void:
@@ -660,8 +832,8 @@ func cut_ankle() -> bool:
 		return false
 	_cancel_attack()
 	state = "kneel"
-	st_t = 3.4
-	ankle_cd = 7.0
+	st_t = kneel_max * (0.75 if kind == "king" else 1.0)
+	ankle_cd = 11.0 if kind == "king" else 7.0
 	flash = 1.0
 	return true
 
@@ -741,5 +913,19 @@ func _animate(dt: float) -> void:
 	if state != "kneel":
 		head.rotation.x = lerpf(head.rotation.x, 0.0, 1.0 - exp(-4.0 * dt))
 	var k := 1.0 - exp(-(18.0 if state == "strike" else 7.0) * dt)
+	if arm_broken.get(arm_l, false):
+		tl = Vector3(0.25, 0, -0.35)
+	if arm_broken.get(arm_r, false):
+		tr = Vector3(0.25, 0, 0.35)
+	if attack_kind == "leap" and state == "windup":
+		var crouch := clampf(1.0 - (st_t - 0.7) / maxf(cur_windup - 0.7, 0.1), 0.0, 1.0) if st_t > 0.7 else 0.0
+		hips.position.y = lerpf(hips.position.y, H * 0.44 - H * 0.12 * crouch, 1.0 - exp(-10.0 * dt))
+		tl = Vector3(1.2, 0, -0.4)
+		tr = Vector3(1.2, 0, 0.4)
+	if attack_kind == "throw" and state == "windup":
+		if strike_arm == arm_l:
+			tl = Vector3(-2.6 if st_t > 0.55 else 0.6, 0, -0.3)
+		else:
+			tr = Vector3(-2.6 if st_t > 0.55 else 0.6, 0, 0.3)
 	arm_l.rotation = arm_l.rotation.lerp(tl, k)
 	arm_r.rotation = arm_r.rotation.lerp(tr, k)

@@ -164,10 +164,22 @@ func _report() -> void:
 		"hp": snappedf(w.player.hp, 0.1), "tower": w.tower_hp, "best_combo": w.best_combo,
 		"perfects": w.perfects, "max_speed": snappedf(w.max_speed, 0.1), "min_y": snappedf(min_y, 0.1),
 		"score": w.score, "rank": w.rank, "pstrikes": w.perfect_strikes, "near": w.near_misses, "escapes": w.escapes, "ankles": w.ankle_cuts, "focus": w.focuses, "dmg": w.dmg_log,
+		"perks": w.perks, "boss": w.boss_moves,
 	}
 	print("P3 ", JSON.stringify(stats))
 	if skill >= 0.7 and w.phase != "won":
 		fails.append("skilled bot should win")
+	if w.phase == "won":
+		var lv := 0
+		for k in w.perks.keys():
+			lv += int(w.perks[k])
+		if lv != w.WAVES.size() - 1:
+			fails.append("one sigil per cleared wave (got %d)" % lv)
+		var bm := 0
+		for k in w.boss_moves.keys():
+			bm += int(w.boss_moves[k])
+		if bm < 2:
+			fails.append("boss fight too short (%d moves)" % bm)
 	if skill <= 0.0 and w.phase == "won":
 		fails.append("hold-only bot should not win (no skill needed)")
 	if min_y < -40.0:

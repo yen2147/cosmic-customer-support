@@ -1,74 +1,56 @@
 # 夢境守望者：巨夢來襲
 ### Dream Warden: Nightmares Rising
 
-高空飛行斬夢 × 2.5D HD 像素 × Roguelite。
-眠城是一座漂浮在雲海上的城市，中央的「夢燈塔」守護所有人的夢。今晚燈塔的鏡片裂了，全城的惡夢膨脹成巨夢，從四面八方走向燈塔。
-你是三百年來第一位新的守夢人「星羽」，醒來時什麼都不記得，只記得一個數字：**第零號夢**。
+3D 高速飛行 × 斬巨人 × Roguelite。
+眠城是一座漂浮在雲海上的城市，中央的「夢燈塔」守護所有人的夢。今晚惡夢膨脹成巨夢，沿著五條大道走向燈塔。
+你是守夢人「星羽」：射出月光絲勾住建築高速飛行，繞到巨夢背後，斬斷後頸的金色夢核。
 
-**版本：** 0.9.0（第一章「裂光之夜」，12 夜，可完整遊玩）
+**版本：** 1.0.0
 **引擎：** Godot 4.7（Compatibility renderer）
-**平台：** Web（主要 Demo）、Android、iOS、Windows、macOS
+**平台：** Web（主要 Demo）、Android、iOS、Windows、macOS（只有 Web 版有部署與實測，見 [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)）
 
 ---
 
 ## 遊玩
 
-- **Web Demo：** https://yen2147.github.io/cosmic-customer-support/ （測試紀錄：[docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md)）
-- 操作：左手在畫面任意處拖曳＝360° 飛行；右手「衝刺」（自動瞄準附近夢核）與按住「月光絲」（勾住巨夢繞圈）。
-- 鍵盤：`WASD`／方向鍵飛行、`空白鍵`／`J` 衝刺、`Shift`／`K` 月光絲、`Esc` 暫停
-- 直式（手機）與橫式（桌面）自動切換版面
+- **Web Demo：** https://yen2147.github.io/cosmic-customer-support/
+- 第一次進入會先播一輪示範教學（電腦自己打一隻巨夢給你看），之後可以在標題或暫停選單重看。
+- **電腦：** 滑鼠瞄準、按住左鍵射出月光絲（放開＝斬擊）、`WASD` 移動／繞行、右鍵或 `Shift` 閃避、`F` 鎖定、`Esc` 暫停。選夢紋時可以按 `1`／`2`／`3`。
+- **手機：** 右半邊拖曳瞄準、「飛」按住射出月光絲、左搖桿移動、「閃避」、「鎖定開／關」。
 
-## 核心系統
+## 玩法
 
 | 系統 | 內容 |
 |---|---|
-| 飛行斬夢 | 2400×2400 的漂浮城市，2.5D 高空透視。速度夠快時穿過巨夢身上的「夢核」就能斬斷，斬光就淨化 |
-| 心流連斬 | 每斬一顆夢核就立刻刷新衝刺並回一點星塵；淨化後掉落星之碎片；每 10 連段發動「流星爆發」 |
-| 夢境崩壞 | 0–100；30 亂流、60 星光 ×1.5、90 ×2，100 觸發【改寫夢境】（三選一夢境法則） |
-| 四種流派 | 搖籃歌者（20%）、星偶師（40%）、流星劍士（60%）、清醒夢者（80%） |
-| 第一章 | 12 夜的地圖：巨夢來襲、星座巨獸、夢中奇遇、墨墨的夜市攤、燈塔小憩，最後是「永夜之王」 |
+| 飛行 | 月光絲勾住建築或巨夢，按住就被拉過去；星塵是飛行燃料 |
+| 斬擊 | 從背後靠近夢核，外圈變綠時放開＝完美斬擊；正面會被擋 |
+| 背後區 | 地面綠色扇形是巨夢的背後，紅色是正面；繞進背後會閃綠框、升起金色光柱 |
+| 砍腳踝 | 高速劃過腳踝，巨夢跪下、後頸朝上，倒數圈顯示還剩多久 |
+| 閃避 | 攻擊快打到你時畫面變慢變紅，這時按閃避＝完美閃避 |
+| 夢紋（Roguelite） | 每過一波從 3 張夢紋選 1 張（14 種，可疊等級），整局有效 |
+| 頭目：永夜之王 | 第 5 波。會跳躍震地、丟建築碎塊、背上長刺；先斬兩肩的夢核（斷臂）後頸才露出 |
+| 夢晶（永久強化） | 過波、斷臂、淨化頭目、天亮都會得到夢晶，可以永久提升夢光上限、星塵回復、選夢紋時多一張卡 |
 
-詳見 [docs/STORY.md](docs/STORY.md) 與 [docs/DATA.md](docs/DATA.md)。
+## 專案結構
+
+| 路徑 | 內容 |
+|---|---|
+| `src/proto3d/` | 3D 遊戲本體：世界與城市（`world3d.gd`）、巨夢（`giant3d.gd`）、主角（`player3d.gd`）、HUD、夢紋、示範教學、畫面與輸入 |
+| `src/ui/` | 根畫面、標題畫面、設定面板、介面主題 |
+| `src/autoload/` | 設定、音訊、平台（安全區、縮放） |
+| `tests/` | 3D 單元測試、機器人通關測試、示範教學測試、介面流程測試 |
+| `tools/` | 測試、部署、截圖、效能剖析（`prof3d.gd`）腳本 |
 
 ## 開發
 
 ```bash
-# 自動化測試（戰鬥模糊測試、決定性、存檔、整局模擬、流派平衡）
-sh tools/run_tests.sh
-
-# UI 冒煙測試（實際驅動每個畫面，直式與橫式）
-godot --headless --path . -s res://tests/ui_smoke.gd
-
-# 編譯檢查所有腳本
-sh tools/check_scripts.sh
-
-# 匯出 Web 並部署到 gh-pages
-sh tools/deploy_web.sh
-
-# 重新產生所有音效與音樂（原創，程式合成）
-python3 tools/gen_audio.py
-
-# 重新產生角色像素圖、城市地面與城市配置（原創，程式繪製）
-python3 tools/gen_sprites.py
-python3 tools/gen_city.py
+sh tools/check_scripts.sh     # 編譯檢查
+sh tools/run_tests.sh         # 全部測試
+sh tools/deploy_web.sh        # 測試 → 匯出 → 部署到 GitHub Pages
 ```
 
-## 文件
+更多：[docs/BUILD.md](docs/BUILD.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)、[CHANGELOG.md](CHANGELOG.md)。
 
-| 文件 | 內容 |
-|---|---|
-| [docs/GDD.md](docs/GDD.md) | 遊戲設計 |
-| [docs/DATA.md](docs/DATA.md) | 卡牌／敵人／遺物／規則／事件資料表（`godot --headless --path . -s res://tools/gen_docs.gd` 自動產生） |
-| [docs/STORY.md](docs/STORY.md) | 世界觀、角色、第零號夢 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技術架構與擴充方式 |
-| [docs/BUILD.md](docs/BUILD.md) | 各平台建置、簽章與上架需求 |
-| [docs/PLATFORM_TESTS.md](docs/PLATFORM_TESTS.md) | 平台測試紀錄 |
-| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | 已知問題 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本歷史 |
-| `docs/art/` | 所有像素美術匯出（4 倍 PNG） |
+## 版權
 
-## 素材授權
-
-- 程式、像素美術（程式內以字串定義）、城市地面圖（tools/gen_city.py 程式繪製）、音效、音樂：本專案原創
-- 字型：[Cubic 11 俐方體11號](https://github.com/ACh-K/Cubic-11)，作者自訂免費授權，允許商業與非商業使用、修改與散布（全文：`assets/fonts/Cubic_11_LICENSE.txt`）
-- 引擎：Godot Engine（MIT）
+只借用「勾索高速飛行、斬巨人弱點」這類通用玩法。角色、名稱、美術、音效、故事都是原創，所有模型都是程式產生的幾何形狀，沒有使用任何商業素材或其他作品的內容。字型：俐方體11號（Cubic 11，SIL OFL）。

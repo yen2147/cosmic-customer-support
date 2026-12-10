@@ -16,6 +16,25 @@ func _ready() -> void:
 func _process(_d: float) -> void:
 	queue_redraw()
 
+## Every glyph the 3D HUD uses, drawn once (nearly invisible) at every size while loading,
+## so no text has to be rasterized mid-fight.
+const WARM_GLYPHS := "·—…→★　、「」一上下不中之了亮以住你佳來個倒停傷價兇先光入再冷出分別到剩加動勾化半卻去反受可右向命回圈在城塔塵境墜外夜夢天太央失好始子學它守完定射對小就左巨已度建彈後得從復心必快恢慢我或手才打把抓拉拖按捏掙推換搖撞擊擋擦攻放敗教數斬新斷星是時暈暫曳更最會月望核桿標機次正永波海淨準滅滑熄燈牆版牠猛王玩現用畫白的看眠眩瞄砍破碎示移空第等範築紀紅絲綠綻縮繞繼續羊美羽者而背脫腳色著衝被裡襲要視角記評試護變讓趁足跟跪跳踝身轉近這速連過遠遲避邊重金錄錯鍵鎖鏡鐘閃開間關隨險隻雲露靠面頭頸題飛高鬧點鼠！（），：＝0123456789.%+-!m×x/：！？"
+const WARM_SIZES := [13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 30, 36, 46, 52, 64]
+
+func _draw_warm() -> void:
+	var S := size
+	draw_rect(Rect2(Vector2.ZERO, S), Color(0.03, 0.02, 0.08, 1.0))
+	var c := Color(1, 1, 1, 0.02)
+	var y := 20.0
+	for fs in WARM_SIZES:
+		for ol in [0, 4, 6, 8, 10, 12]:
+			if ol > 0:
+				draw_string_outline(_font, Vector2(0, y), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ol, c)
+		draw_string(_font, Vector2(0, y), WARM_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+		y += 4.0
+	var t := "夢境載入中…"
+	_txt(Vector2(0, S.y * 0.5), t, 30, Color(0.85, 0.8, 1.0), HORIZONTAL_ALIGNMENT_CENTER, S.x, 6)
+
 func _txt(p: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 6) -> void:
 	if outline > 0:
 		draw_string_outline(_font, p, s, align, width, size, outline, Color(0.05, 0.03, 0.1, 0.9 * col.a))
@@ -28,6 +47,9 @@ func _bar(pos: Vector2, w: float, h: float, v: float, col: Color, label: String)
 
 func _draw() -> void:
 	if world == null or world.player == null or world.camera == null:
+		return
+	if world.warm_frames > 0:
+		_draw_warm()
 		return
 	var S := size
 	var p = world.player
@@ -66,7 +88,7 @@ func _draw() -> void:
 		_vignette(Color(1.0, 0.85, 0.3, 0.18 + 0.08 * sin(Time.get_ticks_msec() * 0.01)))
 	# bars
 	var bw := minf(260.0, S.x * 0.42)
-	_bar(Vector2(safe_l, safe_t), bw, 22, p.hp / 100.0, Color(0.95, 0.35, 0.5), "夢光 %d" % int(maxf(p.hp, 0.0)))
+	_bar(Vector2(safe_l, safe_t), bw, 22, p.hp / p.hp_max, Color(0.95, 0.35, 0.5), "夢光 %d" % int(maxf(p.hp, 0.0)))
 	var gcol := Color(0.4, 0.9, 1.0) if p.gas > 25.0 else (Color(1.0, 0.5, 0.3) if int(Time.get_ticks_msec() / 200) % 2 == 0 else Color(0.6, 0.3, 0.2))
 	_bar(Vector2(safe_l, safe_t + 28), bw, 18, p.gas / 100.0, gcol, "星塵" if p.gas > 25.0 else "星塵不足！放開手可恢復")
 	var dash_ok: bool = p.dash_cd <= 0.0
@@ -81,11 +103,39 @@ func _draw() -> void:
 	_bar(Vector2((S.x - tw) * 0.5, wy + 24), tw, 16, world.tower_hp / 100.0, tcol, "夢燈塔")
 	if world.warn_t > 0.0:
 		_txt(Vector2(0, wy + 62), "夢燈塔受到攻擊！", 18, Color(1, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	# boss health + what it is doing
+	for g in world.alive_giants():
+		if g.is_boss():
+			var tot := 0.0
+			var have := 0.0
+			for c in g.cores:
+				tot += float(c["max"])
+				if c["alive"]:
+					have += maxf(0.0, float(c["hp"]))
+			var bwid := minf(420.0, S.x * 0.6)
+			var by := wy + 84.0
+			_bar(Vector2((S.x - bwid) * 0.5, by), bwid, 18, have / maxf(tot, 1.0), Color(0.55, 0.45, 1.0), "永夜之王")
+			var note := ""
+			if g.spikes_up():
+				note = "背上長刺！現在斬後頸會受傷——等刺收起來，或砍腳踝"
+			elif g.state == "windup" and g.attack_kind == "leap":
+				note = "牠要跳過來了！離開橘圈"
+			elif g.state == "windup" and g.attack_kind == "throw":
+				note = "牠要丟碎塊！看準時機閃避"
+			elif g.arm_broken.size() < 2:
+				note = "先斬兩肩的夢核（斷臂），後頸才會露出"
+			if note != "":
+				_txt(Vector2(0, by + 40), note, 17, Color(1.0, 0.7, 0.55), HORIZONTAL_ALIGNMENT_CENTER, S.x)
+			break
 	# combo + speed
 	var rx: float = S.x - Platform.safe["right"] - 14.0
 	if world.combo > 1:
 		var k := 1.0 + clampf(world.combo_t - 5.6, 0.0, 0.4)
-		_txt(Vector2(rx - 300, safe_t + 30), "%d 連斬" % world.combo, int(30 * k), UI.C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 300)
+		# scale with a transform, not the font size (new sizes re-rasterize glyphs = hitches)
+		var piv := Vector2(rx, safe_t + 22)
+		draw_set_transform(piv * (1.0 - k), 0.0, Vector2(k, k))
+		_txt(Vector2(rx - 300, safe_t + 30), "%d 連斬" % world.combo, 30, UI.C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 300)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_txt(Vector2(rx - 300, safe_t + 56), "%d m/s" % int(spd), 16, Color(0.7, 0.95, 1.0) if spd < 30.0 else Color(1.0, 0.6, 0.4), HORIZONTAL_ALIGNMENT_RIGHT, 300)
 	_txt(Vector2(rx - 300, safe_t + 78), "分數 %d" % world.score, 17, UI.C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 300)
 	# crosshair
@@ -141,13 +191,23 @@ func _draw() -> void:
 			lab = "" if zone == "" else lab
 		_marker(cp, lab, mcol, true)
 		_strike_ring(cp, d, zone)
+	# floating score popups
+	for pp in world.popups:
+		var wp: Vector3 = pp["p"] + Vector3(0, 2.5 * float(pp["t"]), 0)
+		if world.camera.is_position_behind(wp):
+			continue
+		var spp: Vector2 = world.camera.unproject_position(wp) * (S / world.camera.get_viewport().get_visible_rect().size)
+		var pc: Color = pp["col"]
+		pc.a = clampf(1.0 - (float(pp["t"]) - 0.35) / 0.45, 0.0, 1.0)
+		var fsz := 30 if float(pp["k"]) > 1.2 else 22
+		_txt(spp + Vector2(-200, 0), pp["text"], fsz, pc, HORIZONTAL_ALIGNMENT_CENTER, 400, 6)
 	# open napes: big gold call-out with a countdown ring while a giant kneels
 	for g in world.alive_giants():
 		if g.state == "kneel" and g.nape_core() != null:
 			var np: Vector3 = g.core_pos(g.nape_core())
 			if not world.camera.is_position_behind(np):
 				var sp: Vector2 = world.camera.unproject_position(np) * (S / world.camera.get_viewport().get_visible_rect().size)
-				var left := clampf(g.st_t / 3.4, 0.0, 1.0)
+				var left := clampf(g.st_t / g.kneel_max, 0.0, 1.0)
 				var pr := 34.0 + 6.0 * sin(Time.get_ticks_msec() * 0.015)
 				draw_arc(sp, pr, 0.0, TAU, 40, Color(0, 0, 0, 0.35), 7.0)
 				draw_arc(sp, pr, -PI / 2.0, -PI / 2.0 + TAU * left, 40, Color(1.0, 0.82, 0.3), 7.0)
@@ -169,7 +229,7 @@ func _draw() -> void:
 	for g in world.alive_giants():
 		if g.state == "windup":
 			var tp: Vector3 = g.target_point
-			var inside: bool = p.hand().distance_to(tp) < g.danger_r * 1.5 or g.attack_kind == "stomp"
+			var inside: bool = p.hand().distance_to(tp) < g.danger_r * 1.5 or g.attack_kind in ["stomp", "leap"]
 			if inside:
 				_marker(tp, "!", Color(1.0, 0.25, 0.25), false)
 				pass
@@ -209,7 +269,11 @@ func _draw() -> void:
 		_vignette(Color(1.0, 0.0, 0.0, 0.7 * dk))
 		var touch3: bool = screen != null and screen.touch_mode
 		var big := "閃避！" if touch3 else "閃避！ 右鍵"
-		_txt(Vector2(0, S.y * 0.5 - 30), big, int((64 if S.x > 600 else 52) * (1.0 + 0.12 * pulse2)), Color(1, 1, 1, dk), HORIZONTAL_ALIGNMENT_CENTER, S.x, 12)
+		var bk := 1.0 + 0.12 * pulse2
+		var bp := Vector2(S.x * 0.5, S.y * 0.5 - 50)
+		draw_set_transform(bp * (1.0 - bk), 0.0, Vector2(bk, bk))
+		_txt(Vector2(0, S.y * 0.5 - 30), big, 64 if S.x > 600 else 52, Color(1, 1, 1, dk), HORIZONTAL_ALIGNMENT_CENTER, S.x, 12)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# demo caption
 	if world.demo != null and world.demo.caption != "":
 		var dm = world.demo
@@ -285,7 +349,7 @@ func _strike_ring(wp: Vector3, d: float, zone: String) -> void:
 	var vp := cam.get_viewport().get_visible_rect().size
 	if vp.x > 0:
 		sp *= size / vp
-	var target_r: float = world.PERFECT_R * 5.0
+	var target_r: float = world.perfect_r() * 5.0
 	var r := clampf(d * 5.0, 8.0, 200.0)
 	var col := Color(0.4, 1.0, 0.5) if zone == "perfect" else (Color(1.0, 0.35, 0.35) if zone == "front" else Color(1.0, 0.85, 0.35))
 	draw_arc(sp, target_r, 0, TAU, 40, Color(0.4, 1.0, 0.5, 0.7), 3.0)

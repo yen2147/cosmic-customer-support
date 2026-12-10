@@ -1,7 +1,6 @@
 extends RefCounted
 ## UI kit: palette, theme, and small builders shared by all screens.
 
-const PixelArt = preload("res://src/art/pixel_art.gd")
 const FONT_PATH := "res://assets/fonts/Cubic_11.ttf"
 
 const C_BG := Color("120f1f")
@@ -155,17 +154,6 @@ static func button(text: String, cb: Callable, size: int = 22, base: Color = Col
 		cb.call())
 	return b
 
-static func icon(id: String, scale: float = 3.0) -> TextureRect:
-	var tr := TextureRect.new()
-	tr.texture = PixelArt.tex(id)
-	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	var s := PixelArt.size_of(id)
-	tr.custom_minimum_size = Vector2(s.x, s.y) * scale
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return tr
-
 static func margin(child: Control, l: int, t: int, r: int, b: int) -> MarginContainer:
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", l)
@@ -200,15 +188,3 @@ static func full_rect(c: Control) -> Control:
 	c.offset_right = 0
 	c.offset_bottom = 0
 	return c
-
-static func intent_icon(intent: String) -> String:
-	match intent:
-		"attack": return "i_attack"
-		"defend": return "i_defend"
-		"buff": return "i_buff"
-		"debuff": return "i_debuff"
-		"glitch": return "i_glitch"
-	return "i_unknown"
-
-static func node_icon(type: String) -> String:
-	return "n_" + type if PixelArt.ICONS.has("n_" + type) else "n_event"

@@ -4,14 +4,6 @@ extends Control
 const UI = preload("res://src/ui/ui.gd")
 const SCREENS := {
 	"title": "res://src/ui/screens/title_screen.gd",
-	"map": "res://src/ui/screens/map_screen.gd",
-	"desk": "res://src/ui/screens/swing_screen.gd",
-	"reward": "res://src/ui/screens/reward_screen.gd",
-	"shop": "res://src/ui/screens/shop_screen.gd",
-	"rest": "res://src/ui/screens/rest_screen.gd",
-	"event": "res://src/ui/screens/event_screen.gd",
-	"result": "res://src/ui/screens/result_screen.gd",
-	"draft": "res://src/ui/screens/draft_screen.gd",
 	"proto3d": "res://src/proto3d/proto3d_screen.gd",
 }
 
@@ -56,7 +48,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	show_screen("proto3d" if _wants_3d() else "title", {})
 
-## Web: index.html?mode=3d opens the 3D prototype directly.
+## Old links (index.html?3d) and the test tools jump straight into the game.
 func _wants_3d() -> bool:
 	if not OS.has_feature("web"):
 		return OS.get_environment("DREAM_3D") == "1"
@@ -128,8 +120,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		Game.save_run()
-		Game.save_meta()
 		get_tree().quit()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Android back button: close overlay, else open pause menu.
@@ -139,5 +129,4 @@ func _notification(what: int) -> void:
 		elif current_name != "title":
 			open_settings()
 		else:
-			Game.save_meta()
 			get_tree().quit()  # Back on the title screen leaves the app (Android convention)

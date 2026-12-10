@@ -4,6 +4,7 @@ extends Node3D
 ## (filled by the screen or by a test bot); the HUD reads the public state below.
 
 const Kit = preload("res://src/proto3d/kit3d.gd")
+const Perks = preload("res://src/proto3d/perks3d.gd")
 const Player3D = preload("res://src/proto3d/player3d.gd")
 const Giant3D = preload("res://src/proto3d/giant3d.gd")
 const Demo3D = preload("res://src/proto3d/demo3d.gd")
@@ -134,6 +135,7 @@ func _ready() -> void:
 	player = Player3D.new()
 	add_child(player)
 	player.global_position = Vector3(0, 0.2, 48)
+	_apply_upgrades()
 	yaw = 0.0
 	camera = Camera3D.new()
 	camera.fov = 72.0
@@ -143,6 +145,69 @@ func _ready() -> void:
 	camera.current = true
 	_cam_pos = player.global_position + Vector3(0, 3, 8)
 	_banner("第 1 波", "巨夢來襲！守住夢燈塔", Color(1.0, 0.85, 0.4), 2.5)
+	if DisplayServer.get_name() != "headless":
+		_prewarm()
+
+## Web builds have no shader cache: the first time any material or effect is drawn its shader
+## compiles on the spot (100–700 ms freezes). Draw one of everything in front of the camera
+## behind a loading screen first.
+var warm_frames := 0
+var _warm: Node3D
+
+func _prewarm() -> void:
+	warm_frames = 30
+	_warm = Node3D.new()
+	add_child(_warm)
+	_fx_assets()
+	var front := Vector3(0, 0, 18)
+	var i := 0
+	for k in ["sheep", "clock", "king"]:
+		var g := Giant3D.new()
+		_warm.add_child(g)
+		g.setup(self, k)
+		g.global_position = front + Vector3((i - 1) * 16.0, 0, -i * 10.0)
+		g.zone_back.visible = true
+		g.zone_front.visible = true
+		g.beam.visible = true
+		g.beam.global_position = g.global_position + Vector3(0, 10, 0)
+		var sm := SphereMesh.new()
+		sm.radius = 3.0
+		sm.height = 6.0
+		g.danger.mesh = sm
+		g.danger.global_position = g.global_position + Vector3(0, 6, 4)
+		g.danger.visible = true
+		if i == 0:
+			_wound(g.torso, Vector3(0, g.H * 0.2, g.H * 0.1), Vector3.RIGHT, 2.0)
+		i += 1
+	var fx := front + Vector3(0, 4, 14)
+	_blood(fx, Vector3.UP, 8, 6.0, _warm)
+	_steam(fx, 6, 1.0, 1.0, _warm)
+	_dust_ring(fx, 3.0, 8)
+	_sparks(fx, Color(1.0, 0.8, 0.6), 6)
+	_slash_flash(fx, Vector3.FORWARD * 5.0)
+	_drop_shards(fx, 2)
+	_ankle_gore(fx + Vector3(4, 0, 0))
+	_steam(fx, 6, 1.0, 0.4, _warm, Color(0.9, 0.08, 0.1, 0.45))
+	for g0 in _warm.get_children():
+		if g0 is Giant3D:
+			g0.beam.transparency = 0.4
+			g0.zone_back.transparency = 0.3
+			g0.zone_front.transparency = 0.3
+			g0.mat.set_shader_parameter("flash", 0.5)
+	player.rope.visible = true
+	player.jets.emitting = true
+
+func _end_prewarm() -> void:
+	if _warm != null:
+		_warm.queue_free()
+		_warm = null
+	for s0 in shards:
+		(s0["node"] as Node3D).queue_free()
+	shards.clear()
+	player.rope.visible = false
+	player.jets.emitting = false
+	_shake = 0.0
+	_phase_t = 0.0
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -566,6 +631,8 @@ func shake(a: float) -> void:
 	_shake = minf(1.5, _shake + a)
 
 func _sfx(n: String, pitch_var: float = 0.06, vol: float = 0.0) -> void:
+	if warm_frames > 0:
+		return
 	var au = get_node_or_null("/root/Audio")
 	if au != null:
 		au.sfx(n, pitch_var, vol)
@@ -586,6 +653,12 @@ func _process(delta: float) -> void:
 		ts = 0.04
 	elif now < _slow_until:
 		ts = _slow_scale
+	if warm_frames > 0:
+		warm_frames -= 1
+		_update_camera(0.016)
+		if warm_frames == 0:
+			_end_prewarm()
+		return
 	var real_dt := minf(delta / maxf(Engine.time_scale, 0.04), 0.05)
 	_focus_s = move_toward(_focus_s, 1.0 if focus_on and phase == "play" else 0.0, real_dt * (5.0 if focus_on else 3.0))
 	focus = _focus_s
@@ -635,6 +708,7 @@ func step(dt: float) -> void:
 		_exposed_cue(g)
 	_shard_tick(dt)
 	_splat_tick(dt / maxf(Engine.time_scale, 0.04))
+	_popup_tick(dt / maxf(Engine.time_scale, 0.04))
 	if phase == "play" and demo == null:
 		_check_waves()
 		if player.hp <= 0.0 or tower_hp <= 0.0:
@@ -690,7 +764,7 @@ func _player_tick(dt: float) -> void:
 				strike_zone = "guard"
 			elif not behind:
 				strike_zone = "front"
-			elif cd <= PERFECT_R:
+			elif cd <= perfect_r():
 				strike_zone = "perfect"
 			else:
 				strike_zone = "good"
@@ -738,7 +812,7 @@ func _danger_tick(dt: float) -> void:
 		if g.state != "windup" or g.st_t > 0.5 or g.st_t < 0.03:
 			continue
 		var inside := false
-		if g.attack_kind == "stomp":
+		if g.attack_kind in ["stomp", "leap"]:
 			inside = Vector2(pp.x - g.target_point.x, pp.z - g.target_point.z).length() < g.danger_r * 1.1 and pp.y < 6.0
 		else:
 			inside = pp.distance_to(g.target_point) < g.danger_r + 1.0
@@ -763,9 +837,9 @@ func _focus_tick(cd: float, behind: bool, hook_now: bool) -> void:
 	var to_c: Vector3 = cp - (player.global_position + Vector3(0, 0.9, 0))
 	var approach: float = player.velocity.dot(to_c.normalized())
 	if not focus_on:
-		if _focus_cd <= 0.0 and hook_now and behind and not lock_giant.guarding() and cd < FOCUS_R and cd > PERFECT_R * 0.7 and approach > 14.0:
+		if _focus_cd <= 0.0 and hook_now and behind and not lock_giant.guarding() and cd < FOCUS_R and cd > perfect_r() * 0.7 and approach > 14.0:
 			focus_on = true
-			_focus_until = Time.get_ticks_msec() + FOCUS_MS
+			_focus_until = Time.get_ticks_msec() + int(FOCUS_MS * (1.0 + 0.4 * perk("focus")))
 			_focus_min = cd
 			focuses += 1
 			if demo != null:
@@ -809,11 +883,11 @@ func _release_slash() -> void:
 	var was_focus := focus_on
 	_end_focus("")
 	# ankles: cut one at speed and the giant drops to its knees
-	if best == null or best_d > PERFECT_R:
+	if best == null or best_d > perfect_r():
 		for g2 in alive_giants():
 			for side: int in [-1, 1]:
 				var ap: Vector3 = g2.ankle_pos(side)
-				if pp.distance_to(ap) < ANKLE_R and speed() > 14.0 and g2.state != "kneel":
+				if pp.distance_to(ap) < ANKLE_R + 1.5 * perk("ankle") and speed() > 14.0 and g2.state != "kneel":
 					_cut_ankle(g2, ap)
 					return
 	if best == null or best_d > GOOD_R:
@@ -829,8 +903,15 @@ func _release_slash() -> void:
 	if not g.is_behind(pp):
 		_blocked(g, c, "被擋下！要從背後斬（或先砍腳踝）")
 		return
+	if g.is_boss() and g.spikes_up():
+		_blocked(g, c, "背上長刺！等刺收起來，或先砍腳踝")
+		if player.invuln <= 0.0:
+			player.hp -= 8.0
+			_log_dmg("spikes", 8.0)
+			red_flash = 0.6
+		return
 	var _unused := was_focus
-	_strike(g, c, speed(), best_d <= PERFECT_R or perfect_buff > 0.0)
+	_strike(g, c, speed(), best_d <= perfect_r() or perfect_buff > 0.0)
 
 ## "You got behind it": a sound + big green word the moment the nape opens up to you.
 func _exposed_cue(g) -> void:
@@ -877,6 +958,7 @@ func _dust_ring(gp: Vector3, r: float, n: int) -> void:
 	ps.finished.connect(ps.queue_free)
 
 func _cut_ankle(g, ap: Vector3) -> void:
+	g.kneel_max = 3.4 + 1.2 * perk("ankle")
 	if not g.cut_ankle():
 		return
 	ankle_cuts += 1
@@ -905,7 +987,16 @@ func _cut_ankle(g, ap: Vector3) -> void:
 
 func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 	var cp: Vector3 = g.core_pos(c)
-	var dmg := int(c["max"]) + 40 if perfect else int(22.0 + spd * 1.1)
+	var dmg_f := float(int(c["max"]) + 40) if perfect else 22.0 + spd * 1.1
+	if g.is_boss():
+		# the boss takes several clean cuts per weak point
+		dmg_f = (85.0 + spd * 0.6) if perfect else (20.0 + spd * 0.5)
+	dmg_f *= 1.0 + 0.25 * perk("blade") + (0.4 * perk("combo") if combo >= 5 else 0.0)
+	var dmg := int(dmg_f)
+	if perfect and perk("shock") > 0:
+		for g2 in alive_giants():
+			if g2 != g and g2.global_position.distance_to(g.global_position) < 25.0 + g2.H * 0.5:
+				g2.stun(1.5)
 	var res: String = g.hit_core(c, dmg)
 	perfect_buff = 0.0
 	combo += 1
@@ -933,6 +1024,11 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 	var through: Vector3 = player.velocity.normalized() if player.velocity.length() > 1.0 else -cam_basis().z
 	player.velocity = through * maxf(spd * 0.85, 18.0) + Vector3(0, 7.0, 0)
 	match res:
+		"arm":
+			_add_crystals(3)
+			_banner("斷臂！", "這隻手不能再攻擊了 · 夢晶 +3", Color(1.0, 0.85, 0.4), 1.4)
+			_sfx("shatter")
+			_drop_shards(cp, 4)
 		"core":
 			_banner("夢核破碎！", "下一個夢核露出來了", Color(1.0, 0.85, 0.4), 1.0)
 			_sfx("shatter")
@@ -946,9 +1042,13 @@ func _strike(g, c: Dictionary, spd: float, perfect: bool) -> void:
 
 func _kill_cam(g, cp: Vector3) -> void:
 	kills += 1
+	if perk("vamp") > 0:
+		player.hp = minf(player.hp_max, player.hp + 12.0 * perk("vamp"))
 	if demo != null:
 		demo.on_event("kill")
 	_add_score(1500 if g.is_boss() else 500)
+	if g.is_boss():
+		_add_crystals(5)
 	player.gas = minf(100.0, player.gas + 20.0)
 	_slowmo(0.12, 950)
 	white_flash = 0.5
@@ -1031,6 +1131,8 @@ func _near_miss() -> void:
 			_near_cd = 1.0
 			near_misses += 1
 			player.gas = minf(100.0, player.gas + 6.0)
+			if perk("near") > 0:
+				player.hp = minf(player.hp_max, player.hp + 6.0 * perk("near"))
 			combo_t = maxf(combo_t, 3.0)
 			_add_score(50)
 			near_t = 0.9
@@ -1083,7 +1185,7 @@ func _dodge_dir(b: Basis) -> Vector3:
 	var pp: Vector3 = player.hand()
 	for g in alive_giants():
 		if g.state == "windup":
-			if g.attack_kind == "stomp":
+			if g.attack_kind in ["stomp", "leap"]:
 				return Vector3(0, 1, 0)
 			var away: Vector3 = pp - g.target_point
 			away.y = maxf(away.y, 0.0)
@@ -1134,7 +1236,7 @@ func _magnet_core(origin: Vector3, fwd: Vector3, hand: Vector3) -> Dictionary:
 	if demo != null and demo.stage != "nape":
 		return {}
 	for g in alive_giants():
-		var lim := cos(deg_to_rad(magnet_deg * (2.0 if lock_cam and g == lock_giant else 1.0)))
+		var lim := cos(deg_to_rad(magnet_deg * (1.0 + 0.5 * perk("magnet")) * (2.0 if lock_cam and g == lock_giant else 1.0)))
 		for c in g.active_cores():
 			var cp: Vector3 = g.core_pos(c)
 			var to: Vector3 = cp - origin
@@ -1212,7 +1314,7 @@ func _check_perfect() -> void:
 		if g.state != "windup" or g.st_t > 0.5:
 			continue
 		var inside := false
-		if g.attack_kind == "stomp":
+		if g.attack_kind in ["stomp", "leap"]:
 			inside = Vector2(pp.x - g.target_point.x, pp.z - g.target_point.z).length() < g.danger_r * 1.2 and pp.y < 7.0
 		else:
 			inside = pp.distance_to(g.target_point) < g.danger_r * 1.5
@@ -1236,7 +1338,7 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 		return
 	var pp: Vector3 = player.hand()
 	var hit := false
-	if kind == "stomp":
+	if kind == "stomp" or kind == "leap":
 		hit = Vector2(pp.x - point.x, pp.z - point.z).length() < radius and pp.y < 5.5
 		shake(0.6)
 		_sparks(point + Vector3(0, 0.5, 0), Color(0.6, 0.5, 1.0), 40)
@@ -1245,7 +1347,7 @@ func on_giant_strike(g, point: Vector3, radius: float, dmg: int, kind: String) -
 	else:
 		hit = pp.distance_to(point) < radius - 0.6
 	if not hit:
-		if pp.distance_to(point) < radius + 3.0 and kind != "stomp":
+		if pp.distance_to(point) < radius + 3.0 and kind != "stomp" and kind != "leap":
 			_toast("好險！", Color(0.9, 0.9, 1.0))
 		return
 	if player.invuln > 0.0:
@@ -1332,8 +1434,16 @@ func _end_grab(escaped: bool) -> void:
 		_banner("被捏住了！", "夢光 -35", Color(1.0, 0.45, 0.45), 1.1)
 	_rehook_t = 0.4
 
+## The boss lands from a leap: dust, a heavy shake, and a stomp-style hit on the ring.
+func on_boss_land(g) -> void:
+	var d: float = player.global_position.distance_to(g.global_position)
+	shake(clampf(1.4 - d / 120.0, 0.2, 1.2))
+	_fx_assets()
+	_dust_ring(g.global_position, 10.0, 40)
+	_sfx("topple", 0.05, -1.0)
+
 func on_tower_hit(_g, dmg: int) -> void:
-	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX)
+	tower_hp = maxf(0.0, tower_hp - dmg * 100.0 / TOWER_MAX * (1.0 - 0.3 * perk("tower")))
 	if _tower_warn_cd <= 0.0:
 		_tower_warn_cd = 6.0
 		warn_t = 2.0
@@ -1370,10 +1480,7 @@ func on_giant_fall(g) -> void:
 	sm.radial_segments = 6
 	sm.rings = 3
 	ps.mesh = sm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.45, 0.4, 0.6)
-	ps.material_override = m
+	ps.material_override = Kit.glow_shared(Color(0.45, 0.4, 0.6), 1.0)
 	add_child(ps)
 	ps.global_position = Vector3(gp.x, 0.5, gp.z)
 	ps.emitting = true
@@ -1437,7 +1544,7 @@ func end_demo() -> void:
 	grab_giant = null
 	player.global_position = Vector3(0, 0.2, 48)
 	player.velocity = Vector3.ZERO
-	player.hp = 100.0
+	player.hp = player.hp_max
 	player.gas = 100.0
 	yaw = 0.0
 	pitch = 0.0
@@ -1483,6 +1590,10 @@ func _start_wave(i: int) -> void:
 	if i > 0:
 		var last := i == WAVES.size() - 1
 		_banner("第 %d 波" % (i + 1), "永夜之王現身！" if last else "巨夢變得更兇猛了", Color(1.0, 0.85, 0.4), 2.2)
+		if last:
+			var au = get_node_or_null("/root/Audio")
+			if au != null:
+				au.music("boss")
 
 func _spawn_tick(dt: float) -> void:
 	if _spawn_queue.is_empty():
@@ -1520,8 +1631,98 @@ func _check_waves() -> void:
 		return
 	if wave >= WAVES.size() - 1:
 		_end(true)
-	else:
-		_start_wave(wave + 1)
+		return
+	_add_crystals(1)
+	draft = Perks.roll(perks, 3 + up_level("card"), _rng)
+	if draft.is_empty() or auto_draft:
+		if not draft.is_empty():
+			pick_perk(draft[_rng.randi() % draft.size()])
+		else:
+			_start_wave(wave + 1)
+		return
+	phase = "draft"
+	_sfx("buff", 0.0)
+
+# ------------------------------------------------------------------ sigils (roguelite)
+
+var perks := {}            # id -> level
+var boss_moves := {}       # attack kind -> count (tests)
+var draft: Array = []      # sigil ids on offer between waves
+var auto_draft := true     # bots/tests pick at random; the real screen turns this off
+
+func perk(id: String) -> int:
+	return int(perks.get(id, 0))
+
+func perfect_r() -> float:
+	return PERFECT_R + 1.5 * perk("perfect")
+
+func pick_perk(id: String) -> void:
+	perks[id] = perk(id) + 1
+	var L := perk(id)
+	match id:
+		"gas":
+			player.gas_cost_k = 1.0 - 0.2 * L
+			player.gas_regen_k = (1.0 + 0.4 * L) * (1.0 + 0.1 * up_level("gas"))
+		"swift":
+			player.speed_k = 1.0 + 0.08 * L
+		"dash":
+			player.dash_cd_k = 1.0 - 0.3 * L
+		"tough":
+			player.hp_max = 100.0 + 25.0 * L + 10.0 * up_level("hp")
+			player.hp = player.hp_max
+	draft = []
+	phase = "play"
+	_start_wave(wave + 1)
+	_banner("獲得夢紋：%s" % Perks.LIST[id]["name"], String(Perks.LIST[id]["desc"]), Perks.LIST[id]["col"], 1.8)
+
+# ------------------------------------------------------------------ dream crystals (permanent)
+
+const UPGRADES := {
+	"hp": {"name": "夢光上限 +10", "max": 5, "cost": [3, 5, 8, 12, 16]},
+	"gas": {"name": "星塵回復 +10%", "max": 5, "cost": [3, 5, 8, 12, 16]},
+	"card": {"name": "選夢紋時多一張卡", "max": 1, "cost": [15]},
+}
+var crystals_run := 0
+
+static func _cfg() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	cfg.load(BEST_PATH)
+	return cfg
+
+static func crystals() -> int:
+	return int(_cfg().get_value("dream3d", "crystals", 0))
+
+static func up_level(id: String) -> int:
+	return int(_cfg().get_value("dream3d", "up_" + id, 0))
+
+static func up_cost(id: String) -> int:
+	var L := up_level(id)
+	var costs: Array = UPGRADES[id]["cost"]
+	return -1 if L >= int(UPGRADES[id]["max"]) else int(costs[L])
+
+static func buy_upgrade(id: String) -> bool:
+	var c := up_cost(id)
+	var cfg := _cfg()
+	var have := int(cfg.get_value("dream3d", "crystals", 0))
+	if c < 0 or have < c:
+		return false
+	cfg.set_value("dream3d", "crystals", have - c)
+	cfg.set_value("dream3d", "up_" + id, up_level(id) + 1)
+	cfg.save(BEST_PATH)
+	return true
+
+func _add_crystals(n: int) -> void:
+	if demo != null:
+		return
+	crystals_run += n
+	var cfg := _cfg()
+	cfg.set_value("dream3d", "crystals", int(cfg.get_value("dream3d", "crystals", 0)) + n)
+	cfg.save(BEST_PATH)
+
+func _apply_upgrades() -> void:
+	player.hp_max = 100.0 + 10.0 * up_level("hp")
+	player.hp = player.hp_max
+	player.gas_regen_k = 1.0 + 0.1 * up_level("gas")
 
 func _end(won: bool) -> void:
 	_end_focus("")
@@ -1545,6 +1746,8 @@ func _end(won: bool) -> void:
 		best_score = score
 		cfg.set_value("dream3d", "best", score)
 		cfg.save(BEST_PATH)
+	if won:
+		_add_crystals(5)
 	_sfx("victory" if won else "defeat", 0.0)
 	if won:
 		_banner("天亮了！", "眠城守住了", Color(1.0, 0.9, 0.5), 3.0)
@@ -1553,27 +1756,19 @@ func _end(won: bool) -> void:
 
 # ------------------------------------------------------------------ fx
 
+## Floating score text, drawn by the HUD (a Label3D per popup cost a hitch each time).
+var popups: Array = []
+
 func _popup(p: Vector3, text: String, col: Color, k: float) -> void:
-	var l := Label3D.new()
-	l.text = text
-	l.font = font
-	l.font_size = 48
-	l.outline_size = 14
-	l.modulate = col
-	l.outline_modulate = Color(0.08, 0.04, 0.12)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.fixed_size = true
-	l.no_depth_test = true
-	l.pixel_size = 0.0022 * k
-	l.render_priority = 10
-	l.outline_render_priority = 9
-	add_child(l)
-	l.global_position = p
-	var tw := l.create_tween()
-	tw.set_ignore_time_scale(true)
-	tw.tween_property(l, "global_position", p + Vector3(0, 2.0, 0), 0.8)
-	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.8).set_delay(0.35)
-	tw.tween_callback(l.queue_free)
+	popups.append({"p": p, "text": text, "col": col, "k": k, "t": 0.0})
+	if popups.size() > 12:
+		popups.pop_front()
+
+func _popup_tick(rdt: float) -> void:
+	for pp in popups.duplicate():
+		pp["t"] = float(pp["t"]) + rdt
+		if float(pp["t"]) > 0.8:
+			popups.erase(pp)
 
 func _sparks(p: Vector3, col: Color, n: int) -> void:
 	var ps := CPUParticles3D.new()
@@ -1593,11 +1788,13 @@ func _sparks(p: Vector3, col: Color, n: int) -> void:
 	bm.size = Vector3(0.12, 0.12, 0.5)
 	ps.mesh = bm
 	ps.particle_flag_align_y = true
-	ps.material_override = Kit.glow(col, 3.0)
+	ps.material_override = Kit.glow_shared(col, 3.0)
 	add_child(ps)
 	ps.global_position = p
 	ps.emitting = true
 	get_tree().create_timer(1.6, true, false, true).timeout.connect(ps.queue_free)
+
+var _flash_mat: StandardMaterial3D
 
 func _slash_flash(p: Vector3, vel: Vector3) -> void:
 	var mi := MeshInstance3D.new()
@@ -1607,11 +1804,13 @@ func _slash_flash(p: Vector3, vel: Vector3) -> void:
 	tm.rings = 24
 	tm.ring_segments = 4
 	mi.mesh = tm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.7, 1.0, 1.0, 0.9) * Color(2.5, 2.5, 2.5, 1.0)
-	mi.material_override = m
+	if _flash_mat == null:
+		_flash_mat = StandardMaterial3D.new()
+		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flash_mat.albedo_color = Color(0.7, 1.0, 1.0, 0.9) * Color(2.5, 2.5, 2.5, 1.0)
+	mi.material_override = _flash_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	mi.global_position = p
 	var d := vel.normalized() if vel.length() > 1.0 else Vector3.FORWARD
@@ -1623,7 +1822,7 @@ func _slash_flash(p: Vector3, vel: Vector3) -> void:
 	var tw := mi.create_tween()
 	tw.set_ignore_time_scale(true)
 	tw.tween_property(mi, "scale", Vector3(1.3, 1.3, 0.05), 0.18)
-	tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.25)
+	tw.parallel().tween_property(mi, "transparency", 1.0, 0.25)
 	tw.tween_callback(mi.queue_free)
 
 func _drop_shards(p: Vector3, n: int) -> void:
@@ -1636,7 +1835,7 @@ func _drop_shards(p: Vector3, n: int) -> void:
 		sm.radial_segments = 4
 		sm.rings = 2
 		mi.mesh = sm
-		mi.material_override = Kit.glow(Color(1.0, 0.5, 0.75) if life else Color(0.55, 0.95, 1.0), 3.0)
+		mi.material_override = Kit.glow_shared(Color(1.0, 0.5, 0.75) if life else Color(0.55, 0.95, 1.0), 3.0)
 		add_child(mi)
 		mi.global_position = p
 		var v := Vector3(randf_range(-1, 1), randf_range(0.4, 1.2), randf_range(-1, 1)).normalized() * randf_range(8.0, 14.0)
@@ -1660,7 +1859,7 @@ func _shard_tick(dt: float) -> void:
 		if to.length() < 1.6 or float(s["t"]) > 6.0:
 			if to.length() < 1.6:
 				if s["life"]:
-					player.hp = minf(100.0, player.hp + 6.0)
+					player.hp = minf(player.hp_max, player.hp + 6.0)
 				player.gas = minf(100.0, player.gas + 7.0)
 				_sfx("coin", 0.15, -8.0)
 			n.queue_free()
@@ -1792,8 +1991,7 @@ func _wound(node: Node3D, local: Vector3, along: Vector3, length: float) -> void
 	var bm := BoxMesh.new()
 	bm.size = Vector3(length, 0.18, 0.18)
 	mi.mesh = bm
-	var m := Kit.glow(Color(1.0, 0.25, 0.15), 2.5)
-	mi.material_override = m
+	mi.material_override = Kit.glow_shared(Color(1.0, 0.25, 0.15), 2.5)
 	node.add_child(mi)
 	mi.position = local
 	var a := along

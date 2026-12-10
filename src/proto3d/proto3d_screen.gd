@@ -69,6 +69,7 @@ func _ready() -> void:
 	add_child(hud)
 	resized.connect(_on_resized)
 	_on_resized()
+	world.auto_draft = false
 	if params.get("demo", false) or not DreamWorld.demo_seen():
 		world.call_deferred("start_demo")
 
@@ -119,6 +120,8 @@ func _process(dt: float) -> void:
 	if touch_mode and not _lock_init and world.phase == "play" and world.demo == null:
 		_lock_init = true
 		world.set_lock(true)
+	if world.phase == "draft" and overlay == null:
+		_show_draft()
 	if world.phase in ["won", "lost"]:
 		_end_t += dt
 		if _end_t > 2.2 and not _end_shown:
@@ -141,6 +144,8 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if overlay != null and world.phase == "play":
 					_resume()
+				elif world.phase == "draft":
+					pass
 				elif overlay == null:
 					_pause()
 				get_viewport().set_input_as_handled()
@@ -150,6 +155,12 @@ func _input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER:
 				if world.demo != null and overlay == null:
 					world.end_demo()
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				var k: int = event.physical_keycode - KEY_1
+				if world.phase == "draft" and k < world.draft.size():
+					_pick(world.draft[k])
+					get_viewport().set_input_as_handled()
+					return
 		if overlay != null:
 			return
 		match event.physical_keycode:
@@ -287,12 +298,74 @@ func _pause() -> void:
 	btn_touch.clear()
 	joy_id = -1
 	joy_vec = Vector2.ZERO
-	_panel("暫停", ["3D 試玩版 · 夢境守望者"], [
+	var have := []
+	for id in world.perks.keys():
+		have.append("%s Lv%d" % [world.Perks.LIST[id]["name"], world.perks[id]])
+	_panel("暫停", ["夢境守望者", ("夢紋：" + "、".join(have)) if not have.is_empty() else "打完一波就能選夢紋"], [
 		["繼續", _resume, Color("2f6f5a")],
 		["跳過示範" if world.demo != null else "看示範教學", _demo_btn, Color("6a4a8f")],
 		["重新開始", _restart],
 		["回到標題", _to_title],
 	])
+
+## Between waves: pick one of the offered dream sigils.
+func _show_draft() -> void:
+	world.running = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	captured = false
+	btn_down.clear()
+	btn_touch.clear()
+	joy_id = -1
+	joy_vec = Vector2.ZERO
+	if overlay != null:
+		overlay.queue_free()
+	overlay = Control.new()
+	UI.full_rect(overlay)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.08, 0.78)
+	UI.full_rect(dim)
+	overlay.add_child(dim)
+	var cc := CenterContainer.new()
+	UI.full_rect(cc)
+	overlay.add_child(cc)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	cc.add_child(vb)
+	vb.add_child(UI.label("第 %d 波 完成！" % (world.wave + 1), 38, UI.C_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UI.label("選一個夢紋，這一局都有效（夢晶 +1）", 20, UI.C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	var narrow := size.x < 700
+	var row: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(row)
+	var i := 0
+	for id in world.draft:
+		i += 1
+		var info: Dictionary = world.Perks.LIST[id]
+		var lv: int = world.perk(id)
+		var txt := "%s%s\n\n%s" % [info["name"], ("  Lv%d→%d" % [lv, lv + 1]) if lv > 0 else "", info["desc"]]
+		if not touch_mode:
+			txt = "[%d] " % i + txt
+		var bt := UI.button(txt, _pick.bind(id), 21, (info["col"] as Color).darkened(0.62))
+		bt.custom_minimum_size = Vector2(320, 96) if narrow else Vector2(250, 190)
+		bt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(bt)
+	if not world.perks.is_empty():
+		var have := []
+		for id in world.perks.keys():
+			have.append("%s Lv%d" % [world.Perks.LIST[id]["name"], world.perks[id]])
+		vb.add_child(UI.label("已擁有：" + "、".join(have), 16, Color(0.75, 0.75, 0.9), HORIZONTAL_ALIGNMENT_CENTER))
+
+func _pick(id: String) -> void:
+	if overlay != null:
+		overlay.queue_free()
+		overlay = null
+	world.pick_perk(id)
+	world.running = true
+	if not touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _demo_btn() -> void:
 	if world.demo != null:
@@ -335,15 +408,32 @@ func _show_end() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var won: bool = world.phase == "won"
 	var t := int(world.play_time)
+	var have := []
+	for id in world.perks.keys():
+		have.append("%s Lv%d" % [world.Perks.LIST[id]["name"], world.perks[id]])
+	var btns := []
+	for id in world.UPGRADES.keys():
+		var c: int = DreamWorld.up_cost(id)
+		var lv: int = DreamWorld.up_level(id)
+		var mx: int = int(world.UPGRADES[id]["max"])
+		var lab := "%s（Lv%d/%d · %s）" % [world.UPGRADES[id]["name"], lv, mx, "已滿" if c < 0 else "%d 夢晶" % c]
+		btns.append([lab, _buy.bind(id), Color("4a3a6a") if c >= 0 and DreamWorld.crystals() >= c else Color("2a2438")])
+	btns.append(["再玩一次", _restart, Color("2f6f5a")])
+	btns.append(["回到標題", _to_title])
 	_panel(("評價 %s · 天亮了！" % world.rank) if won else "守夜失敗……（評價 C）", [
 		"分數 %d%s" % [world.score, "  ★ 新紀錄！" if world.new_best else "  （最佳 %d）" % world.best_score],
 		"時間 %d:%02d · 淨化 %d 隻 · 第 %d / %d 波" % [t / 60, t % 60, world.kills, world.wave + 1, world.WAVES.size()],
-		"完美斬擊 %d · 完美閃避 %d · 擦身而過 %d · 掙脫 %d" % [world.perfect_strikes, world.perfects, world.near_misses, world.escapes],
-		"最高連斬 %d · 最高速度 %d m/s · 夢燈塔剩 %d%%" % [world.best_combo, int(world.max_speed), int(world.tower_hp)],
-	], [
-		["再玩一次", _restart, Color("2f6f5a")],
-		["回到標題", _to_title],
-	])
+		"完美斬擊 %d · 完美閃避 %d · 擦身而過 %d · 最高連斬 %d" % [world.perfect_strikes, world.perfects, world.near_misses, world.best_combo],
+		("夢紋：" + "、".join(have)) if not have.is_empty() else "這局沒有取得夢紋",
+		"夢晶 +%d（共 %d）· 用夢晶永久強化：" % [world.crystals_run, DreamWorld.crystals()],
+	], btns)
+
+func _buy(id: String) -> void:
+	if DreamWorld.buy_upgrade(id):
+		var au = get_node_or_null("/root/Audio")
+		if au != null:
+			au.sfx("buff", 0.0, 0.0)
+	_show_end()
 
 func _restart() -> void:
 	Engine.time_scale = 1.0
